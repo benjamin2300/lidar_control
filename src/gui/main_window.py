@@ -28,6 +28,14 @@ from src.data.data_processor import LidarDataProcessor
 from src.monitor.system_monitor import LidarMonitor
 from src.data.color_mapper import DistanceColorMapper
 
+# PyVista 相關匯入 (可選)
+try:
+    from src.gui.pyvista_viewer import PyVistaViewer, PyVistaControlPanel
+    PYVISTA_AVAILABLE = True
+except ImportError:
+    PYVISTA_AVAILABLE = False
+    print("[主視窗] PyVista 未安裝或匯入失敗，將只使用 matplotlib 檢視器")
+
 class MainWindow:
     def __init__(self, root: ThemedTk, controller: LidarController, 
                  processor: LidarDataProcessor, monitor: LidarMonitor):
@@ -56,6 +64,12 @@ class MainWindow:
         # 角度範圍設定
         self.horizontal_range = [-30, 30]  # 水平角度範圍 (度)
         self.vertical_range = [-15, 15]    # 垂直角度範圍 (度)
+        
+        # 檢視器模式設定
+        self.viewer_mode = "matplotlib"  # "matplotlib" 或 "pyvista"
+        self.pyvista_viewer = None
+        self.pyvista_control_panel = None
+        self.matplotlib_active = True
         
         # 創建主框架
         self.main_frame = ttk.Frame(self.root)
@@ -253,9 +267,13 @@ class MainWindow:
         vis_frame = ttk.LabelFrame(self.main_frame, text="數據可視化")
         vis_frame.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=5, pady=5)
         
+        # 檢視器切換控制
+        self._create_viewer_selector(vis_frame)
+        
         # 創建主要內容框架
         content_frame = ttk.Frame(vis_frame)
         content_frame.pack(fill=tk.BOTH, expand=True)
+        self.content_frame = content_frame  # 保存引用供後續使用
         
         # 左側：matplotlib圖表
         chart_frame = ttk.Frame(content_frame)
@@ -279,6 +297,186 @@ class MainWindow:
         self._create_color_legend(legend_frame)
         
         self.fig.tight_layout()
+        
+        # 初始化matplotlib為預設檢視器
+        self._setup_matplotlib_viewer()
+    
+    def _create_viewer_selector(self, parent_frame) -> None:
+        """創建檢視器選擇器"""
+        selector_frame = ttk.Frame(parent_frame)
+        selector_frame.pack(fill=tk.X, padx=5, pady=2)
+        
+        ttk.Label(selector_frame, text="3D 檢視器:").pack(side=tk.LEFT, padx=5)
+        
+        # 檢視器選擇
+        self.viewer_var = tk.StringVar(value="matplotlib")
+        
+        matplotlib_radio = ttk.Radiobutton(
+            selector_frame, 
+            text="matplotlib (基礎)", 
+            variable=self.viewer_var, 
+            value="matplotlib",
+            command=self._switch_to_matplotlib
+        )
+        matplotlib_radio.pack(side=tk.LEFT, padx=5)
+        
+        if PYVISTA_AVAILABLE:
+            pyvista_radio = ttk.Radiobutton(
+                selector_frame, 
+                text="PyVista (進階)", 
+                variable=self.viewer_var, 
+                value="pyvista",
+                command=self._switch_to_pyvista
+            )
+            pyvista_radio.pack(side=tk.LEFT, padx=5)
+        else:
+            # PyVista 不可用時顯示提示
+            unavailable_label = ttk.Label(
+                selector_frame, 
+                text="PyVista (未安裝)",
+                foreground="gray"
+            )
+            unavailable_label.pack(side=tk.LEFT, padx=5)
+        
+        # 檢視器狀態指示
+        self.viewer_status_label = ttk.Label(
+            selector_frame, 
+            text="目前：matplotlib",
+            foreground="blue"
+        )
+        self.viewer_status_label.pack(side=tk.LEFT, padx=10)
+        
+    def _setup_matplotlib_viewer(self) -> None:
+        """設置 matplotlib 檢視器"""
+        # 清空內容框架
+        for widget in self.content_frame.winfo_children():
+            widget.destroy()
+            
+        # 左側：matplotlib圖表
+        chart_frame = ttk.Frame(self.content_frame)
+        chart_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        
+        # 創建圖表
+        self.fig = Figure(figsize=(8, 6))
+        self.canvas = FigureCanvasTkAgg(self.fig, master=chart_frame)
+        self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
+        
+        # 創建子圖
+        self.ax1 = self.fig.add_subplot(121, projection='3d')
+        self.ax2 = self.fig.add_subplot(122)
+        
+        # 右側：顏色對照圖例和控制面板
+        legend_frame = ttk.LabelFrame(self.content_frame, text="距離顏色對照", width=200)
+        legend_frame.pack(side=tk.RIGHT, fill=tk.Y, padx=(5, 0))
+        legend_frame.pack_propagate(False)
+        
+        # 顏色對照表
+        self._create_color_legend(legend_frame)
+        
+        self.fig.tight_layout()
+        self.matplotlib_active = True
+        
+    def _setup_pyvista_viewer(self) -> None:
+        """設置 PyVista 檢視器"""
+        if not PYVISTA_AVAILABLE:
+            messagebox.showerror("PyVista 錯誤", "PyVista 未安裝或不可用")
+            return
+            
+        try:
+            # 清空內容框架
+            for widget in self.content_frame.winfo_children():
+                widget.destroy()
+                
+            # 左側：PyVista 檢視器
+            viewer_frame = ttk.Frame(self.content_frame)
+            viewer_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+            
+            # 右側：PyVista 控制面板
+            control_frame = ttk.LabelFrame(self.content_frame, text="PyVista 控制", width=200)
+            control_frame.pack(side=tk.RIGHT, fill=tk.Y, padx=(5, 0))
+            control_frame.pack_propagate(False)
+            
+            # 創建 PyVista 檢視器
+            self.pyvista_viewer = PyVistaViewer(viewer_frame)
+            self.pyvista_control_panel = PyVistaControlPanel(control_frame, self.pyvista_viewer)
+            
+            self.matplotlib_active = False
+            self._log_message("PyVista 檢視器已啟動")
+            
+            # 如果有當前數據，載入到 PyVista
+            if self.processor.current_frame is not None:
+                self._update_pyvista_with_current_data()
+                
+        except Exception as e:
+            error_msg = f"PyVista 檢視器初始化失敗: {e}"
+            self._log_message(error_msg)
+            messagebox.showerror("PyVista 錯誤", error_msg)
+            # 回退到 matplotlib
+            self.viewer_var.set("matplotlib")
+            self._switch_to_matplotlib()
+            
+    def _switch_to_matplotlib(self) -> None:
+        """切換到 matplotlib 檢視器"""
+        if self.viewer_mode == "matplotlib":
+            return
+            
+        self.viewer_mode = "matplotlib"
+        self.viewer_status_label.config(text="目前：matplotlib")
+        
+        # 關閉 PyVista 檢視器
+        if self.pyvista_viewer:
+            try:
+                self.pyvista_viewer.close()
+            except:
+                pass
+            self.pyvista_viewer = None
+            self.pyvista_control_panel = None
+            
+        # 設置 matplotlib 檢視器
+        self._setup_matplotlib_viewer()
+        
+        # 更新顯示
+        if self.processor.current_frame is not None:
+            self._update_visualization()
+            
+        self._log_message("已切換到 matplotlib 檢視器")
+        
+    def _switch_to_pyvista(self) -> None:
+        """切換到 PyVista 檢視器"""
+        if self.viewer_mode == "pyvista":
+            return
+            
+        self.viewer_mode = "pyvista"
+        self.viewer_status_label.config(text="目前：PyVista")
+        
+        # 設置 PyVista 檢視器
+        self._setup_pyvista_viewer()
+        
+        self._log_message("已切換到 PyVista 檢視器")
+        
+    def _update_pyvista_with_current_data(self) -> None:
+        """將當前數據更新到 PyVista 檢視器"""
+        if not self.pyvista_viewer or self.processor.current_frame is None:
+            return
+            
+        try:
+            data = self.processor.get_display_point_cloud()
+            if data is not None:
+                if data.shape[1] >= 6:
+                    # 真實掃描數據
+                    points = data[:, 0:3]  # XYZ
+                    distances = data[:, 3]  # 距離
+                else:
+                    # 舊的測試數據，極座標轉換
+                    x_coords = data[:, 0] * np.cos(data[:, 1])
+                    y_coords = data[:, 0] * np.sin(data[:, 1])
+                    points = np.column_stack([x_coords, y_coords, data[:, 2]])
+                    distances = data[:, 3] if data.shape[1] > 3 else data[:, 0]
+                    
+                self.pyvista_viewer.update_point_cloud(points, distances=distances)
+                
+        except Exception as e:
+            self._log_message(f"PyVista 數據更新失敗: {e}")
     
     def _create_color_legend(self, parent_frame) -> None:
         """創建顏色對照圖例"""
@@ -489,6 +687,16 @@ class MainWindow:
         pass  # 不再自動定時更新
     
     def _update_visualization(self) -> None:
+        """更新可視化顯示 - 根據當前檢視器模式"""
+        if self.viewer_mode == "pyvista" and self.pyvista_viewer:
+            # 使用 PyVista 檢視器
+            self._update_pyvista_with_current_data()
+            return
+            
+        # 使用 matplotlib 檢視器 (原有邏輯)
+        if not hasattr(self, 'ax1') or not hasattr(self, 'ax2'):
+            return
+            
         # 清除舊圖
         self.ax1.clear()
         self.ax2.clear()
@@ -552,8 +760,10 @@ class MainWindow:
         if hasattr(self, 'legend_frame'):
             self._update_color_legend_display()
         
-        self.fig.tight_layout()
-        self.canvas.draw()
+        # 只在 matplotlib 模式下更新畫布
+        if hasattr(self, 'fig') and hasattr(self, 'canvas'):
+            self.fig.tight_layout()
+            self.canvas.draw()
     
     def _apply_fixed_scale(self):
         """應用固定的比例尺設定到3D圖表"""

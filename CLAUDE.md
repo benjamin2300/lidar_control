@@ -132,6 +132,60 @@ LiDAR 使用 UDP 協議，兩種封包類型：
 ### 日誌系統
 系統提供日誌功能，可通過 GUI 的「顯示日誌」按鈕查看運行狀態。
 
+## PyVista 進階 3D 可視化
+
+### 概述
+系統現在支援兩種 3D 點雲檢視器：
+- **matplotlib 檢視器**：基礎功能，輕量級
+- **PyVista 檢視器**：進階功能，高效能
+
+### PyVista 優勢
+1. **高效能渲染**：支援大型點雲數據（> 100萬個點）
+2. **豐富的互動功能**：點選、區域選取、測量工具
+3. **多線程安全**：解決 GUI 整合中的線程問題
+4. **專業視覺效果**：基於 VTK 的高品質 3D 渲染
+
+### 使用方法
+
+#### 基本測試
+```bash
+# 運行 PyVista 基礎功能測試
+python demo/pyvista_basic_test.py
+```
+
+#### 程式碼範例
+```python
+from src.gui.pyvista_viewer import PyVistaViewer, PyVistaControlPanel
+
+# 創建檢視器
+viewer = PyVistaViewer(parent_frame)
+
+# 更新點雲數據
+viewer.update_point_cloud(points, distances=distances)
+
+# 設定檢視器屬性
+viewer.set_point_size(3.0)
+viewer.set_color_scheme('viridis')
+
+# 啟用互動功能
+viewer.enable_point_picking(callback=on_point_selected)
+```
+
+#### 主要檔案
+- `src/gui/pyvista_viewer.py`：PyVista 檢視器核心模組
+- `demo/pyvista_basic_test.py`：基礎功能測試程式
+
+### 依賴安裝
+```bash
+# 安裝 PyVista 相關套件
+pip install pyvista pyvistaqt vtk
+```
+
+### 注意事項
+1. **Qt 依賴**：PyVista 需要 Qt 支援，在某些系統可能需要額外設定
+2. **記憶體使用**：大型點雲會消耗較多記憶體
+3. **Linux 顯示**：在 WSL 或遠端環境可能需要 X11 轉發
+
 ## 版本控制
 
 項目使用 Git 進行版本控制，主要分支為 `main`。開發時請：
