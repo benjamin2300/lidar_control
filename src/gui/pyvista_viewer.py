@@ -543,9 +543,14 @@ class PyVistaViewer:
     def set_point_size(self, size: float):
         """設定點雲大小"""
         self.point_size = size
-        if self.current_mesh:
+        if self.current_mesh and self.plotter:
             # 更新現有點雲的大小
             self.current_mesh.GetProperty().SetPointSize(size)
+            # 觸發重新渲染以立即顯示變更
+            try:
+                self.plotter.render()
+            except Exception as e:
+                print(f"[PyVista] 渲染失敗: {e}")
             
     def set_color_scheme(self, scheme: str):
         """設定顏色方案"""
