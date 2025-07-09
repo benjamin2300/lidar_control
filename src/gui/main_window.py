@@ -159,16 +159,6 @@ class MainWindow:
         log_btn = ttk.Button(conn_frame, text="顯示日誌", command=self._show_log_window)
         log_btn.pack(side=tk.LEFT, padx=5)
         
-        # 3D視圖控制按鈕
-        view_control_btn = ttk.Button(conn_frame, text="固定比例尺", command=self._toggle_fixed_scale)
-        view_control_btn.pack(side=tk.LEFT, padx=5)
-        self.scale_status_label = ttk.Label(conn_frame, text="固定比例尺: 開啟", foreground="green")
-        self.scale_status_label.pack(side=tk.LEFT, padx=5)
-        
-        # 動態顏色比例尺控制
-        color_scale_btn = ttk.Button(conn_frame, text="顏色比例尺設定", command=self._show_color_scale_dialog)
-        color_scale_btn.pack(side=tk.LEFT, padx=5)
-        
         # 掃描控制區域
         scan_frame = ttk.LabelFrame(control_frame, text="掃描控制", padding=10)
         scan_frame.pack(fill=tk.X, pady=5)
@@ -199,41 +189,6 @@ class MainWindow:
         ttk.Button(button_frame2, text="設定角度範圍", command=self._set_angle_ranges).pack(side=tk.LEFT, padx=2)
         ttk.Button(button_frame2, text="重置為預設角度", command=self._reset_angle_ranges).pack(side=tk.LEFT, padx=2)
         
-        # 點雲顯示控制區域
-        display_frame = ttk.LabelFrame(control_frame, text="點雲顯示控制", padding=5)
-        display_frame.pack(fill=tk.X, pady=5)
-        
-        # 點雲大小實時調整
-        size_control_frame = ttk.Frame(display_frame)
-        size_control_frame.pack(fill=tk.X, padx=5, pady=2)
-        
-        ttk.Label(size_control_frame, text="點雲大小:").pack(side=tk.LEFT, padx=(0, 5))
-        
-        # 實時點雲大小滑桿
-        self.live_point_size_var = tk.DoubleVar(value=self.point_size)
-        self.live_size_scale = ttk.Scale(size_control_frame, from_=0.1, to=5.0, 
-                                        variable=self.live_point_size_var, orient=tk.HORIZONTAL, length=150)
-        self.live_size_scale.pack(side=tk.LEFT, padx=(0, 5))
-        
-        # 當前數值顯示
-        self.live_size_label = ttk.Label(size_control_frame, text=f"{self.point_size:.1f}")
-        self.live_size_label.pack(side=tk.LEFT, padx=(0, 10))
-        
-        # 快速大小設定按鈕
-        ttk.Button(size_control_frame, text="小", command=lambda: self._set_live_point_size(0.5)).pack(side=tk.LEFT, padx=1)
-        ttk.Button(size_control_frame, text="中", command=lambda: self._set_live_point_size(1.0)).pack(side=tk.LEFT, padx=1)
-        ttk.Button(size_control_frame, text="大", command=lambda: self._set_live_point_size(2.0)).pack(side=tk.LEFT, padx=1)
-        
-        # 綁定滑桿變更事件以實時更新點雲大小
-        def on_size_change(event=None):
-            new_size = self.live_point_size_var.get()
-            self.point_size = new_size
-            self.live_size_label.config(text=f"{new_size:.1f}")
-            # 實時更新顯示
-            self._update_visualization()
-        
-        self.live_size_scale.bind('<Motion>', on_size_change)
-        self.live_size_scale.bind('<ButtonRelease-1>', on_size_change)
         
         # 點雲數據控制
         cloud_frame = ttk.Frame(control_frame)
@@ -289,7 +244,7 @@ class MainWindow:
         self.ax2 = self.fig.add_subplot(122)
         
         # 右側：顏色對照圖例和控制面板
-        legend_frame = ttk.LabelFrame(content_frame, text="距離顏色對照", width=200)
+        legend_frame = ttk.LabelFrame(content_frame, text="距離顏色對照", width=250)
         legend_frame.pack(side=tk.RIGHT, fill=tk.Y, padx=(5, 0))
         legend_frame.pack_propagate(False)
         
@@ -300,6 +255,9 @@ class MainWindow:
         
         # 初始化matplotlib為預設檢視器
         self._setup_matplotlib_viewer()
+        
+        # 確保 matplotlib 專用控制項預設顯示
+        self._show_matplotlib_view_settings()
     
     def _create_viewer_selector(self, parent_frame) -> None:
         """創建檢視器選擇器"""
@@ -346,6 +304,16 @@ class MainWindow:
         )
         self.viewer_status_label.pack(side=tk.LEFT, padx=10)
         
+    def _show_matplotlib_view_settings(self) -> None:
+        """顯示 matplotlib 專用視圖設定"""
+        if hasattr(self, 'view_settings_frame'):
+            self.view_settings_frame.pack(fill=tk.X, padx=5, pady=5)
+            
+    def _hide_matplotlib_view_settings(self) -> None:
+        """隱藏 matplotlib 專用視圖設定"""
+        if hasattr(self, 'view_settings_frame'):
+            self.view_settings_frame.pack_forget()
+    
     def _setup_matplotlib_viewer(self) -> None:
         """設置 matplotlib 檢視器"""
         # 清空內容框架
@@ -366,7 +334,7 @@ class MainWindow:
         self.ax2 = self.fig.add_subplot(122)
         
         # 右側：顏色對照圖例和控制面板
-        legend_frame = ttk.LabelFrame(self.content_frame, text="距離顏色對照", width=200)
+        legend_frame = ttk.LabelFrame(self.content_frame, text="距離顏色對照", width=250)
         legend_frame.pack(side=tk.RIGHT, fill=tk.Y, padx=(5, 0))
         legend_frame.pack_propagate(False)
         
@@ -392,7 +360,7 @@ class MainWindow:
             viewer_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
             
             # 右側：PyVista 控制面板
-            control_frame = ttk.LabelFrame(self.content_frame, text="PyVista 控制", width=200)
+            control_frame = ttk.LabelFrame(self.content_frame, text="PyVista 控制", width=250)
             control_frame.pack(side=tk.RIGHT, fill=tk.Y, padx=(5, 0))
             control_frame.pack_propagate(False)
             
@@ -435,6 +403,12 @@ class MainWindow:
         # 設置 matplotlib 檢視器
         self._setup_matplotlib_viewer()
         
+        # 顯示 matplotlib 專用視圖設定
+        self._show_matplotlib_view_settings()
+        
+        # 強制刷新界面
+        self.root.update()
+        
         # 更新顯示
         if self.processor.current_frame is not None:
             self._update_visualization()
@@ -448,6 +422,9 @@ class MainWindow:
             
         self.viewer_mode = "pyvista"
         self.viewer_status_label.config(text="目前：PyVista")
+        
+        # 隱藏 matplotlib 專用視圖設定
+        self._hide_matplotlib_view_settings()
         
         # 設置 PyVista 檢視器
         self._setup_pyvista_viewer()
@@ -504,16 +481,73 @@ class MainWindow:
         separator = ttk.Separator(parent_frame, orient='horizontal')
         separator.pack(fill=tk.X, padx=5, pady=10)
         
-        # 控制按鈕
-        ttk.Button(parent_frame, 
+        # 3D 視圖設定區域 (matplotlib 專用)
+        self.view_settings_frame = ttk.LabelFrame(parent_frame, text="3D 視圖設定 (matplotlib)")
+        self.view_settings_frame.pack(fill=tk.X, padx=5, pady=5)
+        
+        # 固定比例尺控制
+        fixed_scale_frame = ttk.Frame(self.view_settings_frame)
+        fixed_scale_frame.pack(fill=tk.X, padx=5, pady=2)
+        
+        self.fixed_scale_btn = ttk.Button(fixed_scale_frame, text="固定比例尺", command=self._toggle_fixed_scale)
+        self.fixed_scale_btn.pack(side=tk.LEFT, padx=2)
+        
+        self.scale_status_label = ttk.Label(fixed_scale_frame, text="固定比例尺: 開啟", foreground="green")
+        self.scale_status_label.pack(side=tk.LEFT, padx=5)
+        
+        # 點雲大小控制
+        size_frame = ttk.Frame(self.view_settings_frame)
+        size_frame.pack(fill=tk.X, padx=5, pady=2)
+        
+        ttk.Label(size_frame, text="點雲大小:").pack(side=tk.LEFT, padx=(0, 3))
+        
+        # 實時點雲大小滑桿，縮短長度以適應面板寬度
+        self.live_point_size_var = tk.DoubleVar(value=self.point_size)
+        self.live_size_scale = ttk.Scale(size_frame, from_=0.1, to=5.0, 
+                                        variable=self.live_point_size_var, orient=tk.HORIZONTAL, length=100)
+        self.live_size_scale.pack(side=tk.LEFT, padx=(0, 3))
+        
+        # 當前數值顯示
+        self.live_size_label = ttk.Label(size_frame, text=f"{self.point_size:.1f}", width=3)
+        self.live_size_label.pack(side=tk.LEFT, padx=(0, 3))
+        
+        # 快速大小設定按鈕
+        quick_size_frame = ttk.Frame(self.view_settings_frame)
+        quick_size_frame.pack(fill=tk.X, padx=5, pady=2)
+        
+        # 設定固定寬度的按鈕，防止被邊界切掉
+        ttk.Button(quick_size_frame, text="小", width=4, command=lambda: self._set_live_point_size(0.5)).pack(side=tk.LEFT, padx=2)
+        ttk.Button(quick_size_frame, text="中", width=4, command=lambda: self._set_live_point_size(1.0)).pack(side=tk.LEFT, padx=2)
+        ttk.Button(quick_size_frame, text="大", width=4, command=lambda: self._set_live_point_size(2.0)).pack(side=tk.LEFT, padx=2)
+        
+        # 綁定滑桿變更事件以實時更新點雲大小
+        def on_size_change(event=None):
+            new_size = self.live_point_size_var.get()
+            self.point_size = new_size
+            self.live_size_label.config(text=f"{new_size:.1f}")
+            # 實時更新顯示
+            self._update_visualization()
+        
+        self.live_size_scale.bind('<Motion>', on_size_change)
+        self.live_size_scale.bind('<ButtonRelease-1>', on_size_change)
+        
+        # 分隔線
+        separator2 = ttk.Separator(parent_frame, orient='horizontal')
+        separator2.pack(fill=tk.X, padx=5, pady=10)
+        
+        # 顏色映射設定按鈕
+        color_settings_frame = ttk.LabelFrame(parent_frame, text="顏色映射設定")
+        color_settings_frame.pack(fill=tk.X, padx=5, pady=5)
+        
+        ttk.Button(color_settings_frame, 
                   text="設定顏色映射", 
                   command=self._show_color_mapping_settings).pack(pady=2)
         
-        ttk.Button(parent_frame, 
+        ttk.Button(color_settings_frame, 
                   text="比例尺設定", 
                   command=self._show_color_scale_dialog).pack(pady=2)
         
-        ttk.Button(parent_frame, 
+        ttk.Button(color_settings_frame, 
                   text="重置為預設", 
                   command=self._reset_color_mapping).pack(pady=2)
     
@@ -572,14 +606,14 @@ class MainWindow:
         """顯示顏色比例尺設定對話框"""
         dialog = tk.Toplevel(self.root)
         dialog.title("顏色比例尺設定")
-        dialog.geometry("400x300")
-        dialog.resizable(False, False)
+        dialog.geometry("480x520")
+        dialog.resizable(True, True)
         dialog.transient(self.root)
         dialog.grab_set()
         
-        # 主框架
+        # 主框架，增加底部padding來確保按鈕有足夠空間
         main_frame = ttk.Frame(dialog)
-        main_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+        main_frame.pack(fill=tk.BOTH, expand=True, padx=15, pady=15)
         
         # 說明
         info_label = ttk.Label(main_frame, 
@@ -628,28 +662,79 @@ class MainWindow:
         
         # 顏色預覽
         preview_frame = ttk.LabelFrame(main_frame, text="顏色區間預覽")
-        preview_frame.pack(fill=tk.X, pady=10)
+        preview_frame.pack(fill=tk.BOTH, expand=True, pady=10)
         
-        self.preview_label = ttk.Label(preview_frame, text="", font=('Courier', 8))
-        self.preview_label.pack(padx=5, pady=5)
+        # 創建可滾動的顏色預覽框架
+        canvas_frame = ttk.Frame(preview_frame)
+        canvas_frame.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
+        
+        # 創建顏色預覽畫布
+        self.preview_canvas = tk.Canvas(canvas_frame, height=150, bg='white')
+        canvas_scrollbar = ttk.Scrollbar(canvas_frame, orient=tk.VERTICAL, command=self.preview_canvas.yview)
+        self.preview_canvas.configure(yscrollcommand=canvas_scrollbar.set)
+        
+        self.preview_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        canvas_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         
         def update_preview():
+            # 清空畫布
+            self.preview_canvas.delete("all")
+            
             if auto_var.get():
-                preview_text = "自動模式：顏色區間將根據實際數據動態調整"
+                # 自動模式顯示
+                self.preview_canvas.create_text(10, 20, anchor=tk.NW, 
+                                              text="自動模式：顏色區間將根據實際數據動態調整",
+                                              font=('Arial', 10, 'bold'))
+                self.preview_canvas.create_text(10, 45, anchor=tk.NW,
+                                              text="顏色順序（由近到遠）：",
+                                              font=('Arial', 9))
+                
+                # 顯示顏色圓圈和標籤
+                colors = ['red', 'orange', 'yellow', 'green', 'blue']
+                color_names = ['紅色', '橙色', '黃色', '綠色', '藍色']
+                
+                for i, (color, name) in enumerate(zip(colors, color_names)):
+                    y_pos = 70 + i * 25
+                    # 繪製顏色圓圈
+                    self.preview_canvas.create_oval(20, y_pos-8, 36, y_pos+8, 
+                                                  fill=color, outline='black', width=1)
+                    # 顯示顏色名稱
+                    self.preview_canvas.create_text(45, y_pos, anchor=tk.W,
+                                                  text=f"{name} (距離由近到遠)",
+                                                  font=('Arial', 9))
             else:
+                # 手動模式顯示
                 max_dist = max_distance_var.get()
                 interval_size = max_dist / 5
-                preview_text = f"手動模式 (最大距離: {max_dist:.0f}m):\n"
-                colors = ['紅色', '橙色', '黃色', '綠色', '藍色']
-                for i in range(5):
+                
+                self.preview_canvas.create_text(10, 20, anchor=tk.NW,
+                                              text=f"手動模式 (固定最大距離: {max_dist:.0f}m)",
+                                              font=('Arial', 10, 'bold'))
+                
+                colors = ['red', 'orange', 'yellow', 'green', 'blue']
+                color_names = ['紅色', '橙色', '黃色', '綠色', '藍色']
+                
+                for i, (color, name) in enumerate(zip(colors, color_names)):
+                    y_pos = 50 + i * 30
                     start = i * interval_size
                     end = (i + 1) * interval_size if i < 4 else max_dist
+                    
+                    # 繪製顏色圓圈
+                    self.preview_canvas.create_oval(20, y_pos-10, 40, y_pos+10, 
+                                                  fill=color, outline='black', width=2)
+                    
+                    # 顯示距離範圍
                     if i == 4:
-                        preview_text += f"{start:.0f}m+ : {colors[i]}\n"
+                        range_text = f"{start:6.0f}m 以上"
                     else:
-                        preview_text += f"{start:.0f}-{end:.0f}m : {colors[i]}\n"
+                        range_text = f"{start:6.0f}m - {end:6.0f}m"
+                    
+                    self.preview_canvas.create_text(50, y_pos, anchor=tk.W,
+                                                  text=f"{name}: {range_text}",
+                                                  font=('Arial', 9))
             
-            self.preview_label.config(text=preview_text)
+            # 更新畫布滾動區域
+            self.preview_canvas.configure(scrollregion=self.preview_canvas.bbox("all"))
         
         # 綁定更新事件
         auto_var.trace('w', lambda *args: update_preview())
@@ -658,9 +743,9 @@ class MainWindow:
         # 初始預覽
         update_preview()
         
-        # 按鈕
+        # 按鈕框架，確保在最底部並有足夠空間
         button_frame = ttk.Frame(main_frame)
-        button_frame.pack(fill=tk.X, pady=10)
+        button_frame.pack(side=tk.BOTTOM, fill=tk.X, pady=(15, 0))
         
         def apply_settings():
             if not auto_var.get():
@@ -674,8 +759,9 @@ class MainWindow:
             self._update_visualization()
             dialog.destroy()
         
-        ttk.Button(button_frame, text="應用", command=apply_settings).pack(side=tk.RIGHT, padx=5)
-        ttk.Button(button_frame, text="取消", command=dialog.destroy).pack(side=tk.RIGHT)
+        # 按鈕間距增加，避免擠在一起
+        ttk.Button(button_frame, text="取消", command=dialog.destroy).pack(side=tk.RIGHT, padx=(5, 0))
+        ttk.Button(button_frame, text="應用", command=apply_settings).pack(side=tk.RIGHT, padx=(5, 5))
     
     def _create_log_panel(self) -> None:
         pass  # 不再在主視窗顯示日誌
