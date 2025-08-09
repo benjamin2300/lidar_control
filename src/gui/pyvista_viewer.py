@@ -12,6 +12,7 @@ from typing import Optional, Dict, Any, Callable
 import threading
 import time
 from datetime import datetime
+import matplotlib.colors as mcolors
 
 
 class PyVistaViewer:
@@ -29,11 +30,22 @@ class PyVistaViewer:
         self.current_point_cloud = None
         self.current_mesh = None
         
+        # 為 PyVista 檢視器創建獨立的顏色映射器
+        from src.data.color_mapper import DistanceColorMapper
+        self.color_mapper = DistanceColorMapper()
+        
         # 顯示設定
         self.point_size = 2.0
         self.max_display_points = 200000  # 最大顯示點數
-        self.color_scheme = 'viridis'
+        self.color_scheme = 'viridis'  # 預設使用 viridis
         self.background_color = 'white'
+        
+        # 顏色模式：'independent' 或 'sync_with_matplotlib'
+        # PyVista 預設使用 matplotlib 風格的離散顏色映射
+        self.color_mode = 'sync_with_matplotlib'
+        
+        # 建立自定義顏色映射
+        self._create_custom_colormap()
         
         # 互動功能設定
         self.picking_enabled = False
@@ -51,6 +63,40 @@ class PyVistaViewer:
         self._standalone_mode = False
         
         self._setup_viewer()
+    
+    def _create_custom_colormap(self):
+        """基於 DistanceColorMapper 創建 PyVista 相容的顏色映射"""
+        if not self.color_mapper:
+            return
+            
+        # 獲取 matplotlib 的顏色列表
+        colors = self.color_mapper.colors
+        
+        # 將 matplotlib 顏色名稱轉換為 RGB 值
+        rgb_colors = []
+        for color_name in colors:
+            rgb = mcolors.to_rgb(color_name)
+            rgb_colors.append(rgb)
+        
+        # 創建 PyVista 相容的顏色映射
+        self.pv_colormap = pv.LookupTable()
+        self.pv_colormap.SetNumberOfTableValues(len(rgb_colors))
+        
+        for i, rgb in enumerate(rgb_colors):
+            self.pv_colormap.SetTableValue(i, rgb[0], rgb[1], rgb[2], 1.0)
+        
+        self.pv_colormap.SetRange(0, len(rgb_colors) - 1)
+        self.pv_colormap.Build()
+    
+    def _map_distances_to_color_indices(self, distances: np.ndarray) -> np.ndarray:
+        """將距離映射到離散的顏色索引"""
+        if not self.color_mapper:
+            # 如果沒有 color_mapper，回退到連續映射
+            return distances
+            
+        # 使用 color_mapper 的邏輯將距離映射到顏色索引
+        color_indices = self.color_mapper.map_distances_to_colors(distances)
+        return color_indices.astype(float)  # PyVista 需要 float 類型
         
     def _setup_viewer(self):
         """設置 PyVista 檢視器"""
@@ -352,20 +398,39 @@ class PyVistaViewer:
             if self.current_point_cloud is not None:
                 # 重新創建點雲數據
                 if hasattr(self, '_current_distances'):
-                    scalars = self._current_distances
+                    raw_distances = self._current_distances
+                    # 只有在同步模式下才轉換為離散顏色索引
+                    if (self.color_mode == 'sync_with_matplotlib' and 
+                        self.color_mapper):
+                        scalars = self._map_distances_to_color_indices(raw_distances)
+                    else:
+                        scalars = raw_distances
                 else:
                     scalars = self.current_point_cloud[:, 2]  # 使用 Z 座標
                     
                 point_cloud = pv.PolyData(self.current_point_cloud)
                 point_cloud.point_data["values"] = scalars
                 
-                self.current_mesh = self.plotter.add_points(
-                    point_cloud,
-                    scalars="values",
-                    cmap=self.color_scheme,
-                    point_size=self.point_size,
-                    render_points_as_spheres=True
-                )
+                # 根據顏色模式選擇渲染方式
+                if (self.color_mode == 'sync_with_matplotlib' and 
+                    self.color_mapper and hasattr(self, 'pv_colormap')):
+                    # 同步模式：使用 matplotlib 的離散顏色映射
+                    self.current_mesh = self.plotter.add_points(
+                        point_cloud,
+                        scalars="values",
+                        cmap=self.pv_colormap,
+                        point_size=self.point_size,
+                        render_points_as_spheres=False
+                    )
+                else:
+                    # 獨立模式：使用標準的連續顏色映射
+                    self.current_mesh = self.plotter.add_points(
+                        point_cloud,
+                        scalars="values",
+                        cmap=self.color_scheme,
+                        point_size=self.point_size,
+                        render_points_as_spheres=False
+                    )
                 print("[PyVista] 已重新載入點雲數據")
         except Exception as e:
             print(f"[PyVista] 重新載入數據錯誤: {e}")
@@ -451,7 +516,13 @@ class PyVistaViewer:
             # 準備顏色數據
             if distances is not None and len(distances) == len(processed_points):
                 # 使用距離進行顏色映射
-                scalars = distances[:len(processed_points)]
+                raw_distances = distances[:len(processed_points)]
+                # 只有在同步模式下才轉換為離散顏色索引
+                if (self.color_mode == 'sync_with_matplotlib' and 
+                    self.color_mapper):
+                    scalars = self._map_distances_to_color_indices(raw_distances)
+                else:
+                    scalars = raw_distances
             elif colors is not None and len(colors) == len(processed_points):
                 scalars = colors[:len(processed_points)]
             else:
@@ -465,16 +536,39 @@ class PyVistaViewer:
             # 安全地清除舊的點雲，避免 OpenGL 上下文問題
             self._safe_clear_plotter()
             
-            # 添加新的點雲，使用簡化的渲染設定避免 shader 錯誤
-            self.current_mesh = self.plotter.add_points(
-                point_cloud,
-                scalars="values",
-                cmap=self.color_scheme,
-                point_size=self.point_size,
-                render_points_as_spheres=False,  # 改為 False 減少 shader 複雜度
-                opacity=1.0,
-                show_scalar_bar=False  # 暫時不顯示顏色條
-            )
+            # 根據顏色模式選擇渲染方式
+            if (self.color_mode == 'sync_with_matplotlib' and 
+                self.color_mapper and hasattr(self, 'pv_colormap')):
+                # 同步模式：使用 matplotlib 的離散顏色映射
+                self.current_mesh = self.plotter.add_points(
+                    point_cloud,
+                    scalars="values",
+                    cmap=self.pv_colormap,
+                    point_size=self.point_size,
+                    render_points_as_spheres=False,
+                    opacity=1.0,
+                    show_scalar_bar=True,
+                    scalar_bar_args={
+                        'title': "距離 (m) - 與 matplotlib 同步",
+                        'n_labels': len(self.color_mapper.colors),
+                        'fmt': '%.0f'
+                    }
+                )
+            else:
+                # 獨立模式：使用標準的連續顏色映射
+                self.current_mesh = self.plotter.add_points(
+                    point_cloud,
+                    scalars="values",
+                    cmap=self.color_scheme,
+                    point_size=self.point_size,
+                    render_points_as_spheres=False,
+                    opacity=1.0,
+                    show_scalar_bar=True,
+                    scalar_bar_args={
+                        'title': f"距離 (m) - {self.color_scheme}",
+                        'fmt': '%.1f'
+                    }
+                )
             
             # 只在必要時重新添加座標軸
             if not hasattr(self, '_axes_added') or not self._axes_added:
@@ -553,11 +647,35 @@ class PyVistaViewer:
                 print(f"[PyVista] 渲染失敗: {e}")
             
     def set_color_scheme(self, scheme: str):
-        """設定顏色方案"""
-        self.color_scheme = scheme
-        if self.current_point_cloud is not None:
-            # 重新渲染以應用新的顏色方案
-            self.update_point_cloud(self.current_point_cloud)
+        """設定顏色方案（僅在獨立模式下有效）"""
+        if self.color_mode == 'independent':
+            self.color_scheme = scheme
+            if self.current_point_cloud is not None:
+                # 重新渲染以應用新的顏色方案
+                self.update_point_cloud(self.current_point_cloud)
+    
+    def set_color_mode(self, mode: str):
+        """設定顏色模式"""
+        if mode not in ['independent', 'sync_with_matplotlib']:
+            raise ValueError("顏色模式必須是 'independent' 或 'sync_with_matplotlib'")
+            
+        self.color_mode = mode
+        
+        # 如果有當前數據，重新渲染
+        if self.current_point_cloud is not None and hasattr(self, '_current_distances'):
+            self.update_point_cloud(self.current_point_cloud, distances=self._current_distances)
+    
+    def update_color_mapper(self, color_mapper=None):
+        """更新顏色映射器並重新創建顏色映射"""
+        if color_mapper:
+            self.color_mapper = color_mapper
+            self._create_custom_colormap()
+            
+            # 如果當前是同步模式且有數據，重新渲染
+            if (self.color_mode == 'sync_with_matplotlib' and 
+                self.current_point_cloud is not None and 
+                hasattr(self, '_current_distances')):
+                self.update_point_cloud(self.current_point_cloud, distances=self._current_distances)
             
     def set_background_color(self, color: str):
         """設定背景顏色"""
@@ -755,22 +873,30 @@ class PyVistaControlPanel:
         )
         size_scale.pack(side=tk.LEFT, padx=(5, 5), fill=tk.X, expand=True)
         
-        # 顏色方案選擇
-        color_frame = ttk.Frame(point_frame)
-        color_frame.pack(fill=tk.X, padx=5, pady=2)
+        # 複製 matplotlib 的顏色映射設定介面
+        # 分隔線
+        separator = ttk.Separator(point_frame, orient='horizontal')
+        separator.pack(fill=tk.X, padx=5, pady=10)
         
-        ttk.Label(color_frame, text="顏色方案:").pack(side=tk.LEFT)
+        # 距離顏色對照顯示
+        self._create_color_legend_display(point_frame)
         
-        self.color_var = tk.StringVar(value=self.viewer.color_scheme)
-        color_combo = ttk.Combobox(
-            color_frame,
-            textvariable=self.color_var,
-            values=['viridis', 'plasma', 'coolwarm', 'jet', 'rainbow'],
-            state='readonly',
-            width=10
-        )
-        color_combo.pack(side=tk.LEFT, padx=5)
-        color_combo.bind('<<ComboboxSelected>>', self._on_color_change)
+        # 顏色映射設定按鈕
+        color_settings_frame = ttk.LabelFrame(point_frame, text="顏色映射設定")
+        color_settings_frame.pack(fill=tk.X, padx=5, pady=5)
+        
+        ttk.Button(color_settings_frame, 
+                  text="設定顏色映射", 
+                  command=self._show_color_mapping_settings).pack(pady=2)
+        
+        ttk.Button(color_settings_frame, 
+                  text="比例尺設定", 
+                  command=self._show_color_scale_dialog).pack(pady=2)
+        
+        ttk.Button(color_settings_frame, 
+                  text="重置為預設", 
+                  command=self._reset_color_mapping).pack(pady=2)
+        
         
         # 視角控制
         view_frame = ttk.LabelFrame(self.parent_frame, text="視角控制")
@@ -801,12 +927,170 @@ class PyVistaControlPanel:
         size = float(value)
         self.size_label.config(text=f"{size:.1f}")
         self.viewer.set_point_size(size)
+    
+    def _create_color_legend_display(self, parent_frame):
+        """創建顏色對照圖例顯示"""
+        # 圖例說明
+        info_label = ttk.Label(parent_frame, 
+                              text="動態距離顏色對照表", 
+                              font=('Arial', 10, 'bold'))
+        info_label.pack(pady=5)
         
-    def _on_color_change(self, event):
-        """顏色方案變更回調"""
-        scheme = self.color_var.get()
-        self.viewer.set_color_scheme(scheme)
+        # 當前比例尺狀態
+        current_max = self.viewer.color_mapper.current_max_distance
+        self.scale_info_label = ttk.Label(parent_frame,
+                                         text=f"當前比例尺: {current_max:.0f}米",
+                                         font=('Arial', 8),
+                                         foreground='blue')
+        self.scale_info_label.pack(pady=2)
         
+        # 創建可滾動的顏色映射區域
+        self.legend_frame = ttk.Frame(parent_frame)
+        self.legend_frame.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
+        
+        # 初始創建顏色映射
+        self._update_color_legend_display()
+        
+        # 分隔線
+        separator = ttk.Separator(parent_frame, orient='horizontal')
+        separator.pack(fill=tk.X, padx=5, pady=10)
+    
+    def _update_color_legend_display(self):
+        """更新顏色圖例顯示"""
+        # 檢查 legend_frame 是否存在
+        if not hasattr(self, 'legend_frame'):
+            return
+            
+        # 清除舊的顯示
+        for widget in self.legend_frame.winfo_children():
+            widget.destroy()
+        
+        # 更新比例尺信息
+        if hasattr(self, 'scale_info_label'):
+            current_max = self.viewer.color_mapper.current_max_distance
+            self.scale_info_label.config(text=f"當前比例尺: {current_max:.0f}米")
+        
+        # 獲取顏色映射信息
+        legend_info = self.viewer.color_mapper.get_legend_info()
+        
+        # 創建顏色方塊和標籤
+        for range_text, color in legend_info:
+            range_frame = ttk.Frame(self.legend_frame)
+            range_frame.pack(fill=tk.X, pady=1)
+            
+            # 顏色方塊 (使用Canvas繪製)
+            color_canvas = tk.Canvas(range_frame, width=18, height=18, highlightthickness=0)
+            color_canvas.pack(side=tk.LEFT, padx=(0, 5))
+            
+            # 轉換顏色名稱為實際顏色
+            try:
+                # 創建一個小的顏色方塊
+                color_canvas.create_rectangle(0, 0, 18, 18, fill=color, outline='black')
+            except tk.TclError:
+                # 如果顏色名稱無效，使用灰色
+                color_canvas.create_rectangle(0, 0, 18, 18, fill='gray', outline='black')
+            
+            # 範圍標籤
+            range_label = ttk.Label(range_frame, text=range_text, font=('Arial', 8))
+            range_label.pack(side=tk.LEFT)
+
+    def _show_color_mapping_settings(self):
+        """顯示顏色映射設定對話框"""
+        self.viewer.color_mapper.show_color_mapping_dialog(self.parent_frame)
+        # 更新 PyVista 檢視器的顏色映射
+        self.viewer.update_color_mapper(self.viewer.color_mapper)
+        # 更新顏色對照顯示
+        self._update_color_legend_display()
+    
+    def _show_color_scale_dialog(self):
+        """顯示顏色比例尺設定對話框"""
+        self._show_pyvista_color_scale_dialog()
+    
+    def _show_pyvista_color_scale_dialog(self):
+        """顯示 PyVista 專用的顏色比例尺設定對話框"""
+        dialog = tk.Toplevel(self.parent_frame)
+        dialog.title("PyVista 顏色比例尺設定")
+        dialog.geometry("480x520")
+        dialog.resizable(True, True)
+        dialog.transient(self.parent_frame)
+        dialog.grab_set()
+        
+        # 主框架
+        main_frame = ttk.Frame(dialog)
+        main_frame.pack(fill=tk.BOTH, expand=True, padx=15, pady=15)
+        
+        # 說明
+        info_label = ttk.Label(main_frame, 
+                              text="設定 PyVista 檢視器的顏色映射最大距離比例尺\n顏色區間會根據此設定自動調整",
+                              font=('Arial', 10))
+        info_label.pack(pady=10)
+        
+        # 當前狀態
+        current_max = self.viewer.color_mapper.current_max_distance
+        status_label = ttk.Label(main_frame, 
+                                text=f"當前最大距離: {current_max:.1f}米",
+                                font=('Arial', 9))
+        status_label.pack(pady=5)
+        
+        # 比例尺設定
+        scale_frame = ttk.LabelFrame(main_frame, text="比例尺設定")
+        scale_frame.pack(fill=tk.X, pady=10)
+        
+        # 自動模式
+        auto_var = tk.BooleanVar(value=True)
+        auto_check = ttk.Checkbutton(scale_frame, text="自動根據數據調整比例尺", variable=auto_var)
+        auto_check.pack(anchor=tk.W, padx=5, pady=5)
+        
+        # 手動設定
+        manual_frame = ttk.Frame(scale_frame)
+        manual_frame.pack(fill=tk.X, padx=5, pady=5)
+        
+        ttk.Label(manual_frame, text="手動設定最大距離:").pack(side=tk.LEFT)
+        max_distance_var = tk.DoubleVar(value=current_max)
+        max_distance_entry = ttk.Entry(manual_frame, textvariable=max_distance_var, width=10)
+        max_distance_entry.pack(side=tk.LEFT, padx=5)
+        ttk.Label(manual_frame, text="米").pack(side=tk.LEFT)
+        
+        # 預設值按鈕
+        preset_frame = ttk.Frame(scale_frame)
+        preset_frame.pack(fill=tk.X, padx=5, pady=5)
+        
+        def set_preset(value):
+            max_distance_var.set(value)
+            auto_var.set(False)
+        
+        ttk.Button(preset_frame, text="200m", command=lambda: set_preset(200)).pack(side=tk.LEFT, padx=2)
+        ttk.Button(preset_frame, text="500m", command=lambda: set_preset(500)).pack(side=tk.LEFT, padx=2)
+        ttk.Button(preset_frame, text="1000m", command=lambda: set_preset(1000)).pack(side=tk.LEFT, padx=2)
+        ttk.Button(preset_frame, text="2000m", command=lambda: set_preset(2000)).pack(side=tk.LEFT, padx=2)
+        
+        # 應用按鈕
+        button_frame = ttk.Frame(main_frame)
+        button_frame.pack(side=tk.BOTTOM, fill=tk.X, pady=(15, 0))
+        
+        def apply_settings():
+            if not auto_var.get():
+                # 手動模式：設定固定的最大距離
+                self.viewer.color_mapper.set_max_distance(max_distance_var.get())
+            
+            # 更新 PyVista 檢視器的顏色映射
+            self.viewer.update_color_mapper(self.viewer.color_mapper)
+            # 更新顏色對照顯示
+            self._update_color_legend_display()
+            dialog.destroy()
+        
+        ttk.Button(button_frame, text="取消", command=dialog.destroy).pack(side=tk.RIGHT, padx=(5, 0))
+        ttk.Button(button_frame, text="應用", command=apply_settings).pack(side=tk.RIGHT, padx=(5, 5))
+    
+    def _reset_color_mapping(self):
+        """重置顏色映射為預設值"""
+        from src.data.color_mapper import DistanceColorMapper
+        self.viewer.color_mapper = DistanceColorMapper()
+        # 更新 PyVista 檢視器的顏色映射
+        self.viewer.update_color_mapper(self.viewer.color_mapper)
+        # 更新顏色對照顯示
+        self._update_color_legend_display()
+    
     def _toggle_picking(self):
         """切換點選功能"""
         if self.viewer.picking_enabled:

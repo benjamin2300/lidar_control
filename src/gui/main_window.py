@@ -364,7 +364,7 @@ class MainWindow:
             control_frame.pack(side=tk.RIGHT, fill=tk.Y, padx=(5, 0))
             control_frame.pack_propagate(False)
             
-            # 創建 PyVista 檢視器
+            # 創建 PyVista 檢視器，使用獨立的顏色映射
             self.pyvista_viewer = PyVistaViewer(viewer_frame)
             self.pyvista_control_panel = PyVistaControlPanel(control_frame, self.pyvista_viewer)
             
@@ -754,6 +754,7 @@ class MainWindow:
                 self._log_message(f"設定顏色比例尺最大距離為 {max_distance_var.get():.0f}米")
             else:
                 self._log_message("啟用自動顏色比例尺模式")
+            
             
             # 重新更新可視化
             self._update_visualization()

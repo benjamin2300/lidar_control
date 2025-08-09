@@ -209,7 +209,7 @@ class PyVistaBasicTest:
             for widget in self.control_container.winfo_children():
                 widget.destroy()
             
-            # 創建檢視器
+            # 創建檢視器（demo 中不傳遞 color_mapper，使用獨立模式）
             self.viewer = PyVistaViewer(self.viewer_container)
             
             # 創建控制面板

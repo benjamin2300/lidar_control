@@ -4,192 +4,111 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 項目概述
 
-這是一個基於 Python 的 LiDAR 控制系統，用於控制和可視化 LiDAR 掃描設備。系統提供實時 3D 點雲顯示、數據保存、距離顏色映射等功能。
+基於 Python 3.12 的 LiDAR 控制與可視化系統，支援實時 3D 點雲顯示、數據保存與分析。系統提供 matplotlib 和 PyVista 雙引擎渲染，支援 UDP 通訊控制 LiDAR 設備。
 
-## 開發環境設置
+## 核心開發指令
 
-### 虛擬環境
+### 運行主程式
 ```bash
-# 激活虛擬環境
-source venv/bin/activate  # Linux/Mac
-# 或者
-venv\Scripts\activate     # Windows
+python main.py                          # 啟動主系統 GUI
+python demo/pyvista_basic_test.py      # 測試 PyVista 3D 渲染
 ```
 
-### 依賴安裝
+### 程式碼品質檢查
 ```bash
-pip install -r requirements.txt
-```
+# 安裝開發工具（若尚未安裝）
+pip install black flake8
 
-### 運行應用程式
-```bash
-python main.py
-```
-
-## 程式碼架構
-
-### 主要模組結構
-```
-src/
-├── controller/
-│   └── lidar_controller.py    # LiDAR 設備控制器
-├── data/
-│   ├── data_processor.py      # 數據處理器
-│   └── color_mapper.py        # 距離顏色映射
-├── gui/
-│   └── main_window.py         # 主要 GUI 介面
-├── monitor/
-│   └── system_monitor.py      # 系統監控
-└── test/
-    └── test_open3d.py         # 測試檔案
-```
-
-### 核心組件
-
-1. **LidarController** (`src/controller/lidar_controller.py`)
-   - 負責 UDP 通信（控制端口 8880，數據端口 8881）
-   - 處理掃描指令和數據接收
-   - 使用 `etherInform.json` 配置網路參數
-
-2. **LidarDataProcessor** (`src/data/data_processor.py`)
-   - 解析 LiDAR 封包數據
-   - 組裝點雲數據
-   - 處理數據保存和載入
-
-3. **MainWindow** (`src/gui/main_window.py`)
-   - 主要使用者介面
-   - 3D 點雲可視化（使用 matplotlib）
-   - 距離顏色映射顯示
-
-4. **DistanceColorMapper** (`src/data/color_mapper.py`)
-   - 根據距離映射顏色
-   - 動態調整顏色比例尺
-
-## 開發常用指令
-
-### 測試
-```bash
-# 目前沒有標準測試框架，建議使用以下方式測試
-python main.py  # 測試主程式
-python src/test/test_open3d.py  # 測試 Open3D 功能
-```
-
-### 程式碼風格
-項目使用以下工具：
-```bash
 # 格式化程式碼
-black .
+python -m black .
 
 # 檢查程式碼風格
-flake8 .
+python -m flake8 . --max-line-length=120
 ```
 
 ### 打包發布
 ```bash
-# 使用 PyInstaller 打包
 pyinstaller --onefile --add-data "etherInform.json;." --name "Lidar控制系統_v0.5.0" main.py
 ```
 
-## 重要配置檔案
+## 系統架構
 
-### `etherInform.json`
-網路配置檔案，包含：
-- `localIP`: 本機 IP
-- `remoteIP`: LiDAR 設備 IP
-- `port`: 控制端口（預設 8880）
-- `dataPort`: 數據端口（預設 8881）
-
-### `requirements.txt`
-所有 Python 依賴包清單
-
-## 數據格式
-
-### 點雲數據格式
-- 使用 NumPy 陣列存儲
-- 每個點包含：[X, Y, Z, 距離, 強度]
-- 坐標系：右手坐標系，Z 軸向上
-
-### 封包格式
-LiDAR 使用 UDP 協議，兩種封包類型：
-- "d" 封包：前 300 個 X 軸點（0-299）
-- "e" 封包：後 300 個 X 軸點（300-599）
-
-## 開發注意事項
-
-1. **網路配置**：確保 `etherInform.json` 中的 IP 地址正確
-2. **端口占用**：程式需要綁定 8880 和 8881 端口
-3. **數據存儲**：掃描數據保存在 `data/saved_clouds/` 目錄
-4. **座標轉換**：系統使用笛卡爾坐標系，需要進行極坐標轉換
-5. **繁體中文**：所有使用者介面和文檔都使用繁體中文
-
-## 故障排除
-
-### 常見問題
-1. **連接失敗**：檢查網路配置和端口占用
-2. **數據顯示異常**：確認 LiDAR 設備是否正確發送數據
-3. **打包失敗**：確認所有依賴包已正確安裝
-
-### 日誌系統
-系統提供日誌功能，可通過 GUI 的「顯示日誌」按鈕查看運行狀態。
-
-## PyVista 進階 3D 可視化
-
-### 概述
-系統現在支援兩種 3D 點雲檢視器：
-- **matplotlib 檢視器**：基礎功能，輕量級
-- **PyVista 檢視器**：進階功能，高效能
-
-### PyVista 優勢
-1. **高效能渲染**：支援大型點雲數據（> 100萬個點）
-2. **豐富的互動功能**：點選、區域選取、測量工具
-3. **多線程安全**：解決 GUI 整合中的線程問題
-4. **專業視覺效果**：基於 VTK 的高品質 3D 渲染
-
-### 使用方法
-
-#### 基本測試
-```bash
-# 運行 PyVista 基礎功能測試
-python demo/pyvista_basic_test.py
+### 核心模組
+```
+src/
+├── controller/
+│   └── lidar_controller.py    # UDP 通訊控制（端口 8880/8881）
+├── data/
+│   ├── data_processor.py      # 封包解析與點雲組裝
+│   └── color_mapper.py        # 距離-顏色映射算法
+├── gui/
+│   ├── main_window.py         # 主介面（支援 matplotlib/PyVista 切換）
+│   └── pyvista_viewer.py      # PyVista 3D 渲染器
+├── monitor/
+│   └── system_monitor.py      # 系統性能監控
+└── test/
+    └── test_open3d.py         # Open3D 測試
 ```
 
-#### 程式碼範例
+### 關鍵類別說明
+
+- **LidarController**: UDP 通訊管理，處理控制指令（端口 8880）與數據接收（端口 8881）
+- **LidarDataProcessor**: 解析 "d"/"e" 類型封包，組裝 600x600 點雲矩陣
+- **MainWindow**: 主介面框架，整合 matplotlib 與 PyVista 雙渲染引擎
+- **DistanceColorMapper**: 實現動態距離顏色映射算法
+
+## 重要配置
+
+### etherInform.json
+```json
+{
+  "localIP": "192.168.2.194",    // 本機 IP
+  "remoteIP": "192.168.2.10",    // LiDAR 設備 IP  
+  "port": 8880,                   // 控制端口
+  "dataPort": 8881               // 數據端口
+}
+```
+
+### 數據規格
+- **點雲格式**: NumPy array [X, Y, Z, 距離, 強度]
+- **封包協議**: UDP "d" 封包 (0-299 點) / "e" 封包 (300-599 點)
+- **坐標系統**: 右手笛卡爾坐標系，Z 軸向上
+- **存儲路徑**: `data/saved_clouds/` 目錄
+
+## PyVista 3D 渲染引擎
+
+### 快速使用
 ```python
-from src.gui.pyvista_viewer import PyVistaViewer, PyVistaControlPanel
+from src.gui.pyvista_viewer import PyVistaViewer
 
-# 創建檢視器
 viewer = PyVistaViewer(parent_frame)
-
-# 更新點雲數據
 viewer.update_point_cloud(points, distances=distances)
-
-# 設定檢視器屬性
 viewer.set_point_size(3.0)
 viewer.set_color_scheme('viridis')
-
-# 啟用互動功能
-viewer.enable_point_picking(callback=on_point_selected)
 ```
 
-#### 主要檔案
-- `src/gui/pyvista_viewer.py`：PyVista 檢視器核心模組
-- `demo/pyvista_basic_test.py`：基礎功能測試程式
+### 特性
+- 支援 100萬+ 點雲高效渲染
+- 即時點選與區域選取
+- 多線程安全 GUI 整合
+- 基於 VTK 的專業 3D 效果
 
-### 依賴安裝
-```bash
-# 安裝 PyVista 相關套件
-pip install pyvista pyvistaqt vtk
-```
+### 相關檔案
+- `src/gui/pyvista_viewer.py` - 核心渲染器
+- `demo/pyvista_basic_test.py` - 功能測試
 
-### 注意事項
-1. **Qt 依賴**：PyVista 需要 Qt 支援，在某些系統可能需要額外設定
-2. **記憶體使用**：大型點雲會消耗較多記憶體
-3. **Linux 顯示**：在 WSL 或遠端環境可能需要 X11 轉發
+## 開發提醒
 
-## 版本控制
+### 網路設定
+- 確認 `etherInform.json` IP 配置正確
+- 檢查端口 8880/8881 未被占用
 
-項目使用 Git 進行版本控制，主要分支為 `main`。開發時請：
-1. 創建功能分支
-2. 進行充分測試
-3. 提交清晰的 commit 訊息
-4. 合併前進行代碼審查
+### Windows 環境注意
+- 使用 `python` 而非 `python3`
+- 路徑分隔符使用 `\` 或 `/`
+- 虛擬環境啟動: `venv\Scripts\activate`
+
+### 調試技巧
+- GUI 日誌按鈕查看運行狀態
+- UDP 封包監控使用 Wireshark
+- 點雲數據檢查使用 Open3D 工具
