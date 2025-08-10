@@ -8,8 +8,25 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 核心開發指令
 
+### 使用虛擬環境
+```bash
+# Windows 環境下啟動虛擬環境
+venv\Scripts\activate.bat               # CMD 使用
+.\venv\Scripts\activate.ps1             # PowerShell 使用
+source venv/Scripts/activate            # Git Bash 使用
+
+# 或直接使用虛擬環境的 Python（推薦）
+venv/Scripts/python.exe main.py         # Git Bash/MinGW 環境
+venv\Scripts\python.exe main.py         # Windows CMD 環境
+```
+
 ### 運行主程式
 ```bash
+# 使用虛擬環境執行（確保依賴正確）
+venv/Scripts/python.exe main.py                    # 啟動主系統 GUI
+venv/Scripts/python.exe demo/pyvista_basic_test.py # 測試 PyVista 3D 渲染
+
+# 或先啟動虛擬環境再執行
 python main.py                          # 啟動主系統 GUI
 python demo/pyvista_basic_test.py      # 測試 PyVista 3D 渲染
 ```

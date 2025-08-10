@@ -768,7 +768,33 @@ class MainWindow:
         pass  # 不再在主視窗顯示日誌
     
     def _schedule_updates(self) -> None:
-        pass  # 不再自動定時更新
+        """排程定期更新顯示"""
+        self._periodic_update()
+        
+    def _periodic_update(self) -> None:
+        """定期更新顯示"""
+        try:
+            # 只在 matplotlib 模式下需要定期更新
+            if self.viewer_mode == "matplotlib":
+                self._update_visualization()
+            
+            # 更新狀態信息
+            self._update_status_display()
+            
+        except Exception as e:
+            print(f"定期更新錯誤: {e}")
+        finally:
+            # 排程下次更新 (每500毫秒，避免過於頻繁)
+            self.root.after(500, self._periodic_update)
+    
+    def _update_status_display(self) -> None:
+        """更新狀態顯示信息"""
+        try:
+            if hasattr(self, 'processor') and self.processor:
+                # 可以在這裡添加狀態信息更新
+                pass
+        except Exception as e:
+            print(f"狀態更新錯誤: {e}")
     
     def _update_status(self) -> None:
         pass  # 不再自動定時更新
