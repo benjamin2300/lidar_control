@@ -1050,10 +1050,8 @@ class MainWindow:
                 )
 
         # 處理比例尺設定（修復 3D 自動調整比例尺問題）
-        print(f"[DEBUG] 比例尺設定: fixed_scale_enabled={self.fixed_scale_enabled}")
 
         if self.fixed_scale_enabled:
-            print("[DEBUG] 使用固定比例尺")
             self._apply_fixed_scale()
             # 顯示範圍信息在圖表上
             range_info = f"範圍: X[{self.x_range[0]:.0f}~{self.x_range[1]:.0f}] Y[{self.y_range[0]:.0f}~{self.y_range[1]:.0f}] Z[{self.z_range[0]:.0f}~{self.z_range[1]:.0f}]m"
@@ -1068,7 +1066,6 @@ class MainWindow:
             )
         else:
             # 自動調整比例尺模式（修復 3D 初次顯示不調整的問題）
-            print("[DEBUG] 使用自動比例尺")
             self._apply_auto_scale(data)
 
         # 添加座標箭頭（無論是否有數據都顯示）
@@ -1105,7 +1102,6 @@ class MainWindow:
 
     def _apply_auto_scale(self, data):
         """應用自動比例尺設定剰3D圖表（使用 16:9 長寬比）"""
-        print("[DEBUG] 開始執行 _apply_auto_scale (16:9 比例)")
 
         # 啟用自動縮放
         self.ax1.set_autoscale_on(True)
@@ -1226,7 +1222,6 @@ class MainWindow:
                     f"[{self.display_aspect_ratio} 自動比例尺] 已設定範圍 - X:[{x_lim[0]:.2f}, {x_lim[1]:.2f}], Y:[{y_lim[0]:.2f}, {y_lim[1]:.2f}], Z:[{z_lim[0]:.2f}, {z_lim[1]:.2f}]"
                 )
         else:
-            print(f"[DEBUG] 無數據，使用預設 {self.display_aspect_ratio} 範圍")
             # 無數據時使用預設的比例範圍
             default_x_range = 20.0
             aspect_setting = self.available_aspect_ratios.get(self.display_aspect_ratio)
@@ -1243,7 +1238,6 @@ class MainWindow:
         # 移除 2D 投影的強制等比例設定（避免裁切數據）
         # self.ax2.axis("equal")  # 不再使用，以避免 2D 視圖裁切數據
         
-        print(f"[DEBUG] 已移除 2D 視圖的 axis('equal') 設定，使用固定 {self.display_aspect_ratio} 範圍")
 
         # 強制重新繪製以確保比例尺生效
         try:
@@ -1251,7 +1245,6 @@ class MainWindow:
             self.ax1.autoscale_view()  # 自動調整視圖
             self.ax2.relim()
             self.ax2.autoscale_view()
-            print("[DEBUG] 已執行 relim() 和 autoscale_view()")
         except Exception as e:
             print(f"[DEBUG] relim/autoscale_view 失敗: {e}")
 
