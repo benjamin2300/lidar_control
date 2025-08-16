@@ -1,4 +1,5 @@
 import tkinter as tk
+import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 from ttkthemes import ThemedTk
 import matplotlib.pyplot as plt
@@ -32,6 +33,7 @@ from src.controller.lidar_controller import LidarController
 from src.data.data_processor import LidarDataProcessor
 from src.monitor.system_monitor import LidarMonitor
 from src.data.color_mapper import DistanceColorMapper
+from src.test.test_data_generator import TestDataGenerator
 
 # PyVista 相關匯入 (可選)
 try:
@@ -92,6 +94,12 @@ class MainWindow:
         self.pyvista_control_panel = None
         self.matplotlib_active = True
 
+        # 測試模式設定（新增）
+        self.test_mode_active = False
+        self.test_data_generator = None
+        self.test_timer = None
+        self.test_update_interval = 100  # 毫秒
+
         # 創建主框架
         self.main_frame = ttk.Frame(self.root)
         self.main_frame.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
@@ -129,6 +137,27 @@ class MainWindow:
         file_menu.add_separator()
         file_menu.add_command(label="退出", command=self.root.quit)
 
+        # 測試菜單（新增）
+        test_menu = tk.Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="測試", menu=test_menu)
+        test_menu.add_command(label="啟動測試模式", command=self._start_test_mode)
+        test_menu.add_command(label="停止測試模式", command=self._stop_test_mode)
+        test_menu.add_separator()
+        
+        # 測試場景子菜單
+        scene_menu = tk.Menu(test_menu, tearoff=0)
+        test_menu.add_cascade(label="切換場景", menu=scene_menu)
+        scene_menu.add_command(label="平坦地面", command=lambda: self._set_test_scene("flat_ground"))
+        scene_menu.add_command(label="房間環境", command=lambda: self._set_test_scene("room_environment"))
+        scene_menu.add_command(label="球體物體", command=lambda: self._set_test_scene("sphere_objects"))
+        scene_menu.add_command(label="隨機點雲", command=lambda: self._set_test_scene("random_points"))
+        scene_menu.add_command(label="移動物體", command=lambda: self._set_test_scene("moving_objects"))
+        scene_menu.add_command(label="階梯", command=lambda: self._set_test_scene("stairs"))
+        scene_menu.add_command(label="圓柱體", command=lambda: self._set_test_scene("cylinder"))
+        
+        test_menu.add_separator()
+        test_menu.add_command(label="測試設定", command=self._show_test_settings)
+
         # 設置菜單
         settings_menu = tk.Menu(menubar, tearoff=0)
         menubar.add_cascade(label="設置", menu=settings_menu)
@@ -158,6 +187,7 @@ class MainWindow:
         """創建控制面板"""
         control_frame = ttk.LabelFrame(self.main_frame, text="控制面板")
         control_frame.pack(fill=tk.X, padx=5, pady=5)
+        
         # 連接控制
         conn_frame = ttk.Frame(control_frame)
         conn_frame.pack(fill=tk.X, padx=5, pady=2)
@@ -172,6 +202,27 @@ class MainWindow:
         # 顯示日誌按鈕放在連接/斷開右側
         log_btn = ttk.Button(conn_frame, text="顯示日誌", command=self._show_log_window)
         log_btn.pack(side=tk.LEFT, padx=5)
+
+        # 測試模式控制區域（新增）
+        test_frame = ttk.LabelFrame(control_frame, text="測試模式", padding=10)
+        test_frame.pack(fill=tk.X, pady=5)
+
+        test_button_frame = ttk.Frame(test_frame)
+        test_button_frame.pack(fill=tk.X, pady=2)
+
+        self.start_test_btn = ttk.Button(
+            test_button_frame, text="啟動測試", command=self._start_test_mode
+        )
+        self.start_test_btn.pack(side=tk.LEFT, padx=2)
+
+        self.stop_test_btn = ttk.Button(
+            test_button_frame, text="停止測試", command=self._stop_test_mode, state=tk.DISABLED
+        )
+        self.stop_test_btn.pack(side=tk.LEFT, padx=2)
+
+        ttk.Button(
+            test_button_frame, text="測試設定", command=self._show_test_settings
+        ).pack(side=tk.LEFT, padx=2)
 
         # 掃描控制區域
         scan_frame = ttk.LabelFrame(control_frame, text="掃描控制", padding=10)
@@ -2050,3 +2101,209 @@ class MainWindow:
         self.live_size_label.config(text=f"{size:.1f}")
         # 實時更新顯示
         self._update_visualization()
+
+    # ===============================
+    # 測試模式相關方法（新增）
+    # ===============================
+    
+    def _start_test_mode(self) -> None:
+        """啟動測試模式"""
+        if self.test_mode_active:
+            self._log_message("[測試模式] 已經在測試模式中")
+            return
+        
+        try:
+            # 初始化測試資料生成器
+            if self.test_data_generator is None:
+                self.test_data_generator = TestDataGenerator()
+            
+            self.test_mode_active = True
+            
+            # 停止真實硬體連接（如果有的話）
+            if self.controller.connected:
+                self._log_message("[測試模式] 斷開硬體連接以進入測試模式")
+                self._disconnect_device()
+            
+            # 開始定時生成測試資料
+            self._start_test_data_timer()
+            
+            self._log_message("[測試模式] 測試模式已啟動")
+            self._update_status("測試模式 - 運行中")
+            
+            # 更新按鈕狀態
+            self.start_test_btn.config(state=tk.DISABLED)
+            self.stop_test_btn.config(state=tk.NORMAL)
+            
+        except Exception as e:
+            self._log_message(f"[測試模式] 啟動失敗: {e}")
+            self.test_mode_active = False
+    
+    def _stop_test_mode(self) -> None:
+        """停止測試模式"""
+        if not self.test_mode_active:
+            self._log_message("[測試模式] 目前不在測試模式中")
+            return
+        
+        try:
+            self.test_mode_active = False
+            
+            # 停止定時器
+            if self.test_timer:
+                self.root.after_cancel(self.test_timer)
+                self.test_timer = None
+            
+            self._log_message("[測試模式] 測試模式已停止")
+            self._update_status("待機中")
+            
+            # 更新按鈕狀態
+            self.start_test_btn.config(state=tk.NORMAL)
+            self.stop_test_btn.config(state=tk.DISABLED)
+            
+        except Exception as e:
+            self._log_message(f"[測試模式] 停止失敗: {e}")
+    
+    def _set_test_scene(self, scene_name: str) -> None:
+        """設定測試場景"""
+        if self.test_data_generator is None:
+            self.test_data_generator = TestDataGenerator()
+        
+        self.test_data_generator.set_scene(scene_name)
+        
+        # 場景中文名稱映射
+        scene_names = {
+            "flat_ground": "平坦地面",
+            "room_environment": "房間環境", 
+            "sphere_objects": "球體物體",
+            "random_points": "隨機點雲",
+            "moving_objects": "移動物體",
+            "stairs": "階梯",
+            "cylinder": "圓柱體"
+        }
+        
+        chinese_name = scene_names.get(scene_name, scene_name)
+        self._log_message(f"[測試模式] 切換到場景: {chinese_name}")
+        
+        # 如果正在測試模式，立即生成新場景
+        if self.test_mode_active:
+            self._generate_test_data()
+    
+    def _start_test_data_timer(self) -> None:
+        """開始測試資料定時生成"""
+        if self.test_mode_active:
+            self._generate_test_data()
+            # 設定下次執行
+            self.test_timer = self.root.after(self.test_update_interval, self._start_test_data_timer)
+    
+    def _generate_test_data(self) -> None:
+        """生成一幀測試資料"""
+        if not self.test_mode_active or self.test_data_generator is None:
+            return
+        
+        try:
+            # 生成點雲資料
+            point_cloud = self.test_data_generator.generate_point_cloud()
+            
+            if point_cloud is not None and len(point_cloud) > 0:
+                # 模擬 on_new_frame 調用
+                self.processor.current_frame = point_cloud
+                
+                # 更新視覺化（線程安全）
+                self.root.after_idle(self._update_visualization_thread_safe)
+                
+        except Exception as e:
+            self._log_message(f"[測試模式] 生成資料失敗: {e}")
+    
+    def _show_test_settings(self) -> None:
+        """顯示測試設定對話框"""
+        if self.test_data_generator is None:
+            self.test_data_generator = TestDataGenerator()
+        
+        # 創建設定視窗
+        settings_window = tk.Toplevel(self.root)
+        settings_window.title("測試模式設定")
+        settings_window.geometry("400x500")
+        settings_window.transient(self.root)
+        settings_window.grab_set()
+        
+        # 主框架
+        main_frame = ttk.Frame(settings_window)
+        main_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+        
+        # 更新頻率設定
+        freq_frame = ttk.LabelFrame(main_frame, text="更新頻率", padding=10)
+        freq_frame.pack(fill=tk.X, pady=(0, 10))
+        
+        freq_var = tk.IntVar(value=self.test_update_interval)
+        freq_scale = ttk.Scale(freq_frame, from_=50, to=1000, orient=tk.HORIZONTAL, variable=freq_var)
+        freq_scale.pack(fill=tk.X)
+        
+        freq_label = ttk.Label(freq_frame, text=f"更新間隔: {freq_var.get()} 毫秒")
+        freq_label.pack()
+        
+        def update_freq_label(*args):
+            freq_label.config(text=f"更新間隔: {freq_var.get()} 毫秒")
+        freq_var.trace('w', update_freq_label)
+        
+        # 雜訊設定
+        noise_frame = ttk.LabelFrame(main_frame, text="雜訊等級", padding=10)
+        noise_frame.pack(fill=tk.X, pady=(0, 10))
+        
+        noise_var = tk.DoubleVar(value=self.test_data_generator.noise_level)
+        noise_scale = ttk.Scale(noise_frame, from_=0.0, to=1.0, orient=tk.HORIZONTAL, variable=noise_var)
+        noise_scale.pack(fill=tk.X)
+        
+        noise_label = ttk.Label(noise_frame, text=f"雜訊等級: {noise_var.get():.2f}")
+        noise_label.pack()
+        
+        def update_noise_label(*args):
+            noise_label.config(text=f"雜訊等級: {noise_var.get():.2f}")
+        noise_var.trace('w', update_noise_label)
+        
+        # 缺失點設定
+        missing_frame = ttk.LabelFrame(main_frame, text="缺失點比例", padding=10)
+        missing_frame.pack(fill=tk.X, pady=(0, 10))
+        
+        missing_var = tk.DoubleVar(value=self.test_data_generator.missing_points_ratio)
+        missing_scale = ttk.Scale(missing_frame, from_=0.0, to=0.3, orient=tk.HORIZONTAL, variable=missing_var)
+        missing_scale.pack(fill=tk.X)
+        
+        missing_label = ttk.Label(missing_frame, text=f"缺失點比例: {missing_var.get():.2f}")
+        missing_label.pack()
+        
+        def update_missing_label(*args):
+            missing_label.config(text=f"缺失點比例: {missing_var.get():.2f}")
+        missing_var.trace('w', update_missing_label)
+        
+        # 場景資訊
+        info_frame = ttk.LabelFrame(main_frame, text="目前場景資訊", padding=10)
+        info_frame.pack(fill=tk.BOTH, expand=True, pady=(0, 10))
+        
+        info_text = tk.Text(info_frame, height=8, wrap=tk.WORD)
+        info_scrollbar = ttk.Scrollbar(info_frame, orient=tk.VERTICAL, command=info_text.yview)
+        info_text.configure(yscrollcommand=info_scrollbar.set)
+        
+        info_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        info_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        
+        # 更新場景資訊
+        scene_info = self.test_data_generator.get_scene_info()
+        info_content = "\n".join([f"{key}: {value}" for key, value in scene_info.items()])
+        info_text.insert(tk.END, info_content)
+        info_text.config(state=tk.DISABLED)
+        
+        # 按鈕框架
+        button_frame = ttk.Frame(main_frame)
+        button_frame.pack(fill=tk.X)
+        
+        def apply_settings():
+            self.test_update_interval = freq_var.get()
+            self.test_data_generator.set_noise_level(noise_var.get())
+            self.test_data_generator.set_missing_points_ratio(missing_var.get())
+            self._log_message("[測試設定] 設定已套用")
+            settings_window.destroy()
+        
+        def cancel_settings():
+            settings_window.destroy()
+        
+        ttk.Button(button_frame, text="套用", command=apply_settings).pack(side=tk.RIGHT, padx=(5, 0))
+        ttk.Button(button_frame, text="取消", command=cancel_settings).pack(side=tk.RIGHT)
