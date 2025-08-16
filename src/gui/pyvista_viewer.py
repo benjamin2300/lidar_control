@@ -406,11 +406,12 @@ class PyVistaViewer:
             print(f"[PyVista] 獨立模式設置錯誤: {e}")
 
     def _show_standalone_window(self):
-        """顯示 PyVista 視窗"""
+        """顯示帶有 MenuBar 的 PyVista 視窗"""
         try:
             print("[PyVista] 啟動 3D 檢視器...")
             
             import pyvista as pv
+            import pyvistaqt as pvqt
             
             # 檢查是否有數據
             if self.current_point_cloud is None:
@@ -418,8 +419,31 @@ class PyVistaViewer:
                 messagebox.showinfo("提示", "請先切換到測試模式並生成測試數據，\n或連接 LiDAR 設備獲取實際數據")
                 return
             
-            # 創建 Plotter
-            display_plotter = pv.Plotter(window_size=(1000, 700))
+            print("[PyVista] 創建帶有 MenuBar 的視窗...")
+            
+            # 嘗試使用 BackgroundPlotter 顯示完整 MenuBar
+            try:
+                # 創建帶有完整功能的 PyVista 視窗
+                display_plotter = pvqt.BackgroundPlotter(
+                    show=True,                    # 立即顯示
+                    window_size=(1200, 800),      # 視窗大小
+                    toolbar=True,                 # 啟用工具列
+                    menu_bar=True,                # 啟用選單列 ← 關鍵功能！
+                    editor=True,                  # 啟用編輯器面板
+                    auto_update=True,             # 自動更新
+                    title="LiDAR 點雲 3D 檢視器"   # 視窗標題
+                )
+                
+                print("[PyVista] BackgroundPlotter 創建成功，已啟用 MenuBar")
+                
+            except Exception as bg_error:
+                print(f"[PyVista] BackgroundPlotter 失敗: {bg_error}")
+                print("[PyVista] 回退到標準 Plotter...")
+                
+                # 回退到標準 Plotter
+                display_plotter = pv.Plotter(window_size=(1000, 700))
+                
+            # 設置背景
             display_plotter.set_background(self.background_color)
             
             print("[PyVista] 載入點雲數據...")
@@ -457,37 +481,48 @@ class PyVistaViewer:
                 }
             )
             
+            # 添加坐標軸
+            display_plotter.add_axes(
+                xlabel="X (m)", 
+                ylabel="Y (m)", 
+                zlabel="Z (m)",
+                line_width=4
+            )
+            
             print(f"[PyVista] 已載入 {len(self.current_point_cloud)} 個點")
             
             # 設置相機視角
             display_plotter.view_isometric()
             
-            # 嘗試不同的顯示方法來啟用工具列
-            print("[PyVista] 嘗試顯示完整功能視窗...")
-            
-            # 方法1: 標準顯示
-            try:
-                display_plotter.show(interactive=True, auto_close=False)
-                print("[PyVista] 標準方法顯示成功")
-                return
-            except Exception as e1:
-                print(f"[PyVista] 標準方法失敗: {e1}")
-            
-            # 方法2: 強制互動模式
-            try:
-                display_plotter.show(interactive=True, full_screen=False)
-                print("[PyVista] 強制互動模式顯示成功")
-                return
-            except Exception as e2:
-                print(f"[PyVista] 強制互動模式失敗: {e2}")
-            
-            # 方法3: 最基本的顯示
-            display_plotter.show()
-            print("[PyVista] 基本顯示成功")
+            # 根據 Plotter 類型選擇顯示方式
+            if hasattr(display_plotter, 'show'):
+                if 'BackgroundPlotter' in str(type(display_plotter)):
+                    # BackgroundPlotter 會自動保持顯示
+                    print("[PyVista] BackgroundPlotter 視窗已顯示")
+                    print("[PyVista] MenuBar 功能包含: File, View, Tools, Camera, Help")
+                else:
+                    # 標準 Plotter 需要顯式調用 show
+                    print("[PyVista] 顯示標準 Plotter 視窗...")
+                    try:
+                        display_plotter.show(interactive=True, auto_close=False)
+                        print("[PyVista] 標準視窗顯示成功")
+                    except Exception as show_error:
+                        print(f"[PyVista] 顯示失敗: {show_error}")
+                        display_plotter.show()  # 最基本的顯示
             
         except Exception as e:
             print(f"[PyVista] 顯示失敗: {e}")
             messagebox.showerror("PyVista 錯誤", f"無法顯示 3D 視窗:\n{e}")
+            
+            # 最後的備用方案
+            try:
+                print("[PyVista] 嘗試備用顯示方案...")
+                import pyvista as pv
+                backup_plotter = pv.Plotter()
+                backup_plotter.add_text("PyVista 備用視窗\n請檢查 pyvistaqt 安裝", font_size=14)
+                backup_plotter.show()
+            except:
+                print("[PyVista] 所有顯示方案都失敗")
 
 
 
@@ -1367,10 +1402,10 @@ class PyVistaControlPanel:
         display_frame = ttk.LabelFrame(self.parent_frame, text="3D 顯示控制")
         display_frame.pack(fill=tk.X, padx=5, pady=2)
 
-        # 統一顯示帶有工具列的 3D 視窗按鈕
+        # 顯示帶有 MenuBar 的 3D 視窗按鈕
         ttk.Button(
             display_frame, 
-            text="顯示 3D 視窗 (含工具列)", 
+            text="顯示 3D 視窗 (含選單列)", 
             command=self._show_3d_window
         ).pack(fill=tk.X, padx=5, pady=2)
         
