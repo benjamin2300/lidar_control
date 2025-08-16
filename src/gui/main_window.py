@@ -61,6 +61,8 @@ class MainWindow:
         # 設置主視窗
         self.root.title("LiDAR 控制系統")
         self.root.geometry("1200x900")
+        # 設置安全退出處理
+        self.root.protocol("WM_DELETE_WINDOW", self._safe_exit)
 
         # 3D圖表比例尺設定
         self.fixed_scale_enabled = False  # 是否啟用固定比例尺（預設關閉，以便初次載入時自動調整）
@@ -135,7 +137,7 @@ class MainWindow:
         file_menu.add_command(label="保存數據", command=self._save_data)
         file_menu.add_command(label="導出報告", command=self._export_report)
         file_menu.add_separator()
-        file_menu.add_command(label="退出", command=self.root.quit)
+        file_menu.add_command(label="退出", command=self._safe_exit)
 
         # 測試菜單（新增）
         test_menu = tk.Menu(menubar, tearoff=0)
@@ -468,18 +470,16 @@ class MainWindow:
         # 更安全地關閉 PyVista
         if self.pyvista_viewer:
             try:
-                print("[PyVista] 開始關閉 PyVista 檢視器...")
-                # 先停止渲染
-                if (
-                    hasattr(self.pyvista_viewer, "plotter")
-                    and self.pyvista_viewer.plotter
-                ):
-                    self.pyvista_viewer.plotter.close()
-                    print("[PyVista] plotter 已關閉")
-                # 清理 widget
-                if hasattr(self.pyvista_viewer, "widget"):
-                    self.pyvista_viewer.widget.close()
-                    print("[PyVista] widget 已關閉")
+                print("[切換] 正在關閉 PyVista 檢視器...")
+                
+                # 確保顯式調用 close
+                self.pyvista_viewer.close()
+                
+                # 額外的資源清理
+                import gc
+                gc.collect()  # 強制垃圾回收
+                
+                print("[PyVista] PyVista 檢視器已完全關閉")
             except Exception as e:
                 print(f"[PyVista] 關閉時發生錯誤（可忽略）: {e}")
             finally:
@@ -487,9 +487,9 @@ class MainWindow:
                 self.pyvista_control_panel = None
                 print("[PyVista] 檢視器資源已清理")
 
-        # 延遲一下讓資源釋放
+        # 延遲更久讓資源釋放
         print("[切換] 延遲設置 matplotlib 檢視器...")
-        self.root.after(100, self._setup_matplotlib_viewer_delayed)
+        self.root.after(200, self._setup_matplotlib_viewer_delayed)  # 增加到 200ms
 
     def _setup_matplotlib_viewer_delayed(self):
         """延遲設置 matplotlib（確保 PyVista 資源已釋放）"""
@@ -2102,6 +2102,41 @@ class MainWindow:
         # 實時更新顯示
         self._update_visualization()
 
+    def _safe_exit(self):
+        """安全退出程式，確保所有資源正確釋放"""
+        try:
+            print("[程式退出] 開始清理資源...")
+            
+            # 停止測試模式
+            if self.test_mode_active:
+                self._stop_test_mode()
+            
+            # 關閉 PyVista 檢視器
+            if self.pyvista_viewer:
+                print("[程式退出] 正在關閉 PyVista...")
+                self.pyvista_viewer.close()
+                self.pyvista_viewer = None
+                self.pyvista_control_panel = None
+            
+            # 斷開硬體連接
+            if hasattr(self.controller, 'connected') and self.controller.connected:
+                print("[程式退出] 正在斷開硬體連接...")
+                self._disconnect_device()
+            
+            # 強制垃圾回收
+            import gc
+            gc.collect()
+            
+            print("[程式退出] 資源清理完成")
+            
+        except Exception as e:
+            print(f"[程式退出] 清理資源時發生錯誤（可忽略）: {e}")
+        
+        finally:
+            # 確保程式退出
+            self.root.quit()
+            self.root.destroy()
+
     # ===============================
     # 測試模式相關方法（新增）
     # ===============================
@@ -2113,11 +2148,21 @@ class MainWindow:
             return
         
         try:
+            print("[DEBUG] 開始啟動測試模式...")
+            
+            # 立即更新按鈕狀態 - 在任何可能失敗的操作之前
+            self.start_test_btn.config(state=tk.DISABLED)
+            self.stop_test_btn.config(state=tk.NORMAL)
+            self.root.update_idletasks()  # 強制立即更新 UI
+            
+            print(f"[DEBUG] 按鈕狀態已更新 - start: {self.start_test_btn['state']}, stop: {self.stop_test_btn['state']}")
+            
             # 初始化測試資料生成器
             if self.test_data_generator is None:
                 self.test_data_generator = TestDataGenerator()
             
             self.test_mode_active = True
+            print(f"[DEBUG] test_mode_active 設為: {self.test_mode_active}")
             
             # 停止真實硬體連接（如果有的話）
             if self.controller.connected:
@@ -2128,15 +2173,19 @@ class MainWindow:
             self._start_test_data_timer()
             
             self._log_message("[測試模式] 測試模式已啟動")
-            self._update_status("測試模式 - 運行中")
+            self.status_label.config(text="測試模式 - 運行中", foreground="blue")
             
-            # 更新按鈕狀態
-            self.start_test_btn.config(state=tk.DISABLED)
-            self.stop_test_btn.config(state=tk.NORMAL)
+            print("[DEBUG] 測試模式啟動完成")
             
         except Exception as e:
             self._log_message(f"[測試模式] 啟動失敗: {e}")
+            print(f"[DEBUG] 啟動測試模式失敗: {e}")
+            
+            # 如果啟動失敗，恢復按鈕狀態
             self.test_mode_active = False
+            self.start_test_btn.config(state=tk.NORMAL)
+            self.stop_test_btn.config(state=tk.DISABLED)
+            self.root.update_idletasks()
     
     def _stop_test_mode(self) -> None:
         """停止測試模式"""
@@ -2145,7 +2194,17 @@ class MainWindow:
             return
         
         try:
+            print("[DEBUG] 開始停止測試模式...")
+            
+            # 立即更新按鈕狀態
+            self.start_test_btn.config(state=tk.NORMAL)
+            self.stop_test_btn.config(state=tk.DISABLED)
+            self.root.update_idletasks()  # 強制立即更新 UI
+            
+            print(f"[DEBUG] 按鈕狀態已更新 - start: {self.start_test_btn['state']}, stop: {self.stop_test_btn['state']}")
+            
             self.test_mode_active = False
+            print(f"[DEBUG] test_mode_active 設為: {self.test_mode_active}")
             
             # 停止定時器
             if self.test_timer:
@@ -2153,14 +2212,13 @@ class MainWindow:
                 self.test_timer = None
             
             self._log_message("[測試模式] 測試模式已停止")
-            self._update_status("待機中")
+            self.status_label.config(text="待機中", foreground="gray")
             
-            # 更新按鈕狀態
-            self.start_test_btn.config(state=tk.NORMAL)
-            self.stop_test_btn.config(state=tk.DISABLED)
+            print("[DEBUG] 測試模式停止完成")
             
         except Exception as e:
             self._log_message(f"[測試模式] 停止失敗: {e}")
+            print(f"[DEBUG] 停止測試模式失敗: {e}")
     
     def _set_test_scene(self, scene_name: str) -> None:
         """設定測試場景"""
