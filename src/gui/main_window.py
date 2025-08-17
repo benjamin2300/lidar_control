@@ -85,6 +85,10 @@ class MainWindow:
 
         # 初始化距離顏色映射器
         self.color_mapper = DistanceColorMapper()
+        
+        # 圖例狀態記錄（用於避免不必要的重繪）
+        self.last_legend_info = None
+        self.last_max_distance = None
 
         # 角度範圍設定
         self.horizontal_range = [-30, 30]  # 水平角度範圍 (度)
@@ -594,6 +598,9 @@ class MainWindow:
 
         # 初始創建顏色映射
         self._update_color_legend_display()
+        
+        # 確保初始化時一定有圖例顯示
+        self.root.after(100, self._ensure_initial_legend)
 
         # 分隔線
         separator = ttk.Separator(parent_frame, orient="horizontal")
@@ -701,22 +708,70 @@ class MainWindow:
         ).pack(pady=2)
 
     def _update_color_legend_display(self) -> None:
-        """更新顏色圖例顯示"""
+        """更新顏色圖例顯示 - 優化版本，避免不必要的重繪"""
+        # 檢查 legend_frame 是否存在且有效
+        if not hasattr(self, 'legend_frame') or not self.legend_frame.winfo_exists():
+            return
+            
+        # 獲取當前的顏色映射信息
+        current_legend_info = self.color_mapper.get_legend_info()
+        current_max_distance = self.color_mapper.current_max_distance
+        
+        # 如果沒有數據，創建一個默認的圖例顯示
+        is_default_legend = False
+        if not current_legend_info or current_max_distance == 0:
+            current_legend_info = [
+                ("等待數據...", "lightgray"),
+                ("0-100m", "blue"),
+                ("100-200m", "green"), 
+                ("200-300m", "yellow"),
+                ("300m+", "red")
+            ]
+            current_max_distance = 400.0  # 預設比例尺
+            is_default_legend = True
+        
+        # 檢查是否需要更新
+        is_first_time = self.last_max_distance is None
+        
+        # 從預設切換到實際數據時，一定要更新
+        was_default = (self.last_max_distance == 400.0 and 
+                      self.last_legend_info and 
+                      len(self.last_legend_info) == 5 and 
+                      self.last_legend_info[0][0] == "等待數據...")
+        
+        switching_to_real_data = was_default and not is_default_legend
+        
+        # 距離顯著變化（但不在預設範圍內）
+        distance_changed = (not is_first_time and 
+                          not was_default and 
+                          not is_default_legend and
+                          abs(current_max_distance - self.last_max_distance) > 1.0)
+        
+        needs_update = is_first_time or switching_to_real_data or distance_changed
+        
+        if not needs_update:
+            # 不需要更新，跳過重繪以避免閃爍
+            return
+            
+        # 記錄當前狀態供下次比較
+        self.last_legend_info = current_legend_info.copy() if current_legend_info else None
+        self.last_max_distance = current_max_distance
+
         # 清除舊的顯示
         for widget in self.legend_frame.winfo_children():
             widget.destroy()
 
         # 更新比例尺信息
-        if hasattr(self, "scale_info_label"):
-            self.scale_info_label.config(
-                text=f"當前比例尺: {self.color_mapper.current_max_distance:.0f}米"
-            )
-
-        # 獲取顏色映射信息
-        legend_info = self.color_mapper.get_legend_info()
+        if hasattr(self, "scale_info_label") and self.scale_info_label.winfo_exists():
+            # 顯示實際比例尺，如果是預設值則顯示為預設
+            if is_default_legend:
+                scale_text = "當前比例尺: 預設 (400米)"
+            else:
+                scale_text = f"當前比例尺: {current_max_distance:.0f}米"
+            self.scale_info_label.config(text=scale_text)
 
         # 創建顏色方塊和標籤
-        for range_text, color in legend_info:
+        for range_text, color in current_legend_info:
             range_frame = ttk.Frame(self.legend_frame)
             range_frame.pack(fill=tk.X, pady=1)
 
@@ -739,6 +794,31 @@ class MainWindow:
             # 範圍標籤
             range_label = ttk.Label(range_frame, text=range_text, font=("Arial", 8))
             range_label.pack(side=tk.LEFT)
+        
+        # 強制刷新父容器布局
+        self.legend_frame.update_idletasks()
+        if hasattr(self.legend_frame, 'master') and self.legend_frame.master:
+            self.legend_frame.master.update_idletasks()
+
+    def _ensure_initial_legend(self) -> None:
+        """確保程式啟動時有初始圖例顯示"""
+        print("[DEBUG] 檢查初始圖例...")
+        
+        # 檢查是否已有圖例內容
+        if hasattr(self, 'legend_frame') and self.legend_frame.winfo_exists():
+            children = self.legend_frame.winfo_children()
+            print(f"[DEBUG] legend_frame 子元件數量: {len(children)}")
+            
+            if len(children) == 0:
+                print("[DEBUG] 強制創建初始圖例")
+                # 強制重置狀態並更新
+                self.last_legend_info = None
+                self.last_max_distance = None
+                self._update_color_legend_display()
+            else:
+                print("[DEBUG] 圖例已存在")
+        else:
+            print("[DEBUG] legend_frame 不存在")
 
     def _show_color_mapping_settings(self) -> None:
         """顯示顏色映射設定對話框"""
