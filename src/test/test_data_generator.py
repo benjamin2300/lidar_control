@@ -61,7 +61,7 @@ class TestDataGenerator:
 
     def generate_point_cloud(self) -> np.ndarray:
         """生成測試點雲資料"""
-        self.animation_time += 0.1 * self.animation_speed
+        self.animation_time += 0.3 * self.animation_speed  # 增加動畫速度讓移動更明顯
 
         # 根據場景生成距離數據
         if self.current_scene == "flat_ground":
@@ -183,14 +183,14 @@ class TestDataGenerator:
         return distances
 
     def _generate_sphere_objects(self) -> np.ndarray:
-        """生成球體物體場景"""
+        """生成球體物體場景 - 修復版，減少地面影響，突出球體"""
         distances = np.zeros((self.v_resolution, self.h_resolution))
 
-        # 球體參數
+        # 修復後的球體參數 - 更大更明顯
         spheres = [
-            {"center": [3.0, -1.0, 1.0], "radius": 0.5},  # 球體1
-            {"center": [2.5, 1.5, 0.8], "radius": 0.3},  # 球體2
-            {"center": [4.0, 0.0, 1.2], "radius": 0.7},  # 球體3
+            {"center": [4.0, 0.0, 1.2], "radius": 1.2},    # 主球體 - 正前方，更大
+            {"center": [3.5, -2.0, 0.8], "radius": 0.8},   # 左側球體 - 在視角內
+            {"center": [5.0, 1.5, 1.5], "radius": 1.0},    # 右側球體 - 更高
         ]
 
         camera_height = 1.5
@@ -235,13 +235,20 @@ class TestDataGenerator:
                         elif t2 > 0:
                             min_distance = min(min_distance, t2)
 
-                # 地面碰撞檢查
+                # 限制地面範圍 - 只有在近距離才顯示地面
                 if dz < 0:
                     t = -camera_height / dz
                     if t > 0:
-                        min_distance = min(min_distance, t)
+                        # 計算地面點位置
+                        ground_x = t * dx
+                        ground_y = t * dy
+                        
+                        # 只在球體附近顯示地面（8x8米範圍）
+                        if abs(ground_x) <= 8.0 and abs(ground_y) <= 8.0:
+                            min_distance = min(min_distance, t)
 
-                distances[i, j] = min_distance if min_distance != float("inf") else 50.0
+                # 如果沒有任何碰撞，設為中等距離而非遠距離
+                distances[i, j] = min_distance if min_distance != float("inf") else 15.0
 
         return distances
 
@@ -252,16 +259,35 @@ class TestDataGenerator:
         return distances
 
     def _generate_moving_objects(self) -> np.ndarray:
-        """生成移動物體場景"""
+        """生成移動物體場景 - 修復版，減少地面干擾，突出移動球體"""
         distances = np.zeros((self.v_resolution, self.h_resolution))
 
-        # 移動的球體
-        center_x = 3.0 + 1.5 * math.sin(self.animation_time)
-        center_y = 1.0 * math.cos(self.animation_time * 0.7)
-        center_z = 1.0 + 0.3 * math.sin(self.animation_time * 1.5)
-
-        sphere = {"center": [center_x, center_y, center_z], "radius": 0.6}
+        t = self.animation_time  # 使用更簡潔的變數名
         camera_height = 1.5
+
+        # 主球體 - 大圓形軌跡運動，半徑更大且更明顯
+        radius_path = 2.0  # 圓形軌跡半徑
+        main_center_x = 4.0 + radius_path * math.cos(t * 0.8)  # 圓形軌跡
+        main_center_y = radius_path * math.sin(t * 0.8)  # 圓形軌跡
+        main_center_z = 1.5 + 0.8 * math.sin(t * 1.2)  # 上下起伏
+
+        main_sphere = {
+            "center": [main_center_x, main_center_y, main_center_z], 
+            "radius": 1.2  # 增大主球體（1.0 -> 1.2）
+        }
+
+        # 副球體 - 8字形軌跡運動
+        sec_center_x = 3.0 + 1.8 * math.cos(t * 1.5)  # 水平擺動
+        sec_center_y = 2.5 * math.sin(t * 3.0)  # 快速8字形運動
+        sec_center_z = 1.2 + 0.5 * math.cos(t * 2.0)  # 垂直振盪
+
+        secondary_sphere = {
+            "center": [sec_center_x, sec_center_y, sec_center_z],
+            "radius": 0.8  # 增大副球體（0.6 -> 0.8）
+        }
+
+        # 檢測兩個球體的碰撞
+        spheres = [main_sphere, secondary_sphere]
 
         for i, v_angle in enumerate(self.v_angles):
             for j, h_angle in enumerate(self.h_angles):
@@ -274,34 +300,42 @@ class TestDataGenerator:
 
                 min_distance = float("inf")
 
-                # 球體碰撞檢查
-                cx, cy, cz = sphere["center"]
-                radius = sphere["radius"]
+                # 檢查每個球體碰撞
+                for sphere in spheres:
+                    cx, cy, cz = sphere["center"]
+                    radius = sphere["radius"]
 
-                oc_x = 0 - cx
-                oc_y = 0 - cy
-                oc_z = camera_height - cz
+                    oc_x = 0 - cx
+                    oc_y = 0 - cy
+                    oc_z = camera_height - cz
 
-                a = dx * dx + dy * dy + dz * dz
-                b = 2.0 * (oc_x * dx + oc_y * dy + oc_z * dz)
-                c = oc_x * oc_x + oc_y * oc_y + oc_z * oc_z - radius * radius
+                    a = dx * dx + dy * dy + dz * dz
+                    b = 2.0 * (oc_x * dx + oc_y * dy + oc_z * dz)
+                    c = oc_x * oc_x + oc_y * oc_y + oc_z * oc_z - radius * radius
 
-                discriminant = b * b - 4 * a * c
+                    discriminant = b * b - 4 * a * c
 
-                if discriminant >= 0:
-                    sqrt_discriminant = math.sqrt(discriminant)
-                    t1 = (-b - sqrt_discriminant) / (2 * a)
+                    if discriminant >= 0:
+                        sqrt_discriminant = math.sqrt(discriminant)
+                        t1 = (-b - sqrt_discriminant) / (2 * a)
 
-                    if t1 > 0:
-                        min_distance = min(min_distance, t1)
+                        if t1 > 0:
+                            min_distance = min(min_distance, t1)
 
-                # 地面
+                # 限制地面範圍 - 只在球體移動區域顯示地面
                 if dz < 0:
-                    t = -camera_height / dz
-                    if t > 0:
-                        min_distance = min(min_distance, t)
+                    ground_t = -camera_height / dz
+                    if ground_t > 0:
+                        # 計算地面點位置
+                        ground_x = ground_t * dx
+                        ground_y = ground_t * dy
+                        
+                        # 只在移動球體活動區域顯示地面（10x10米範圍）
+                        if abs(ground_x - 4.0) <= 5.0 and abs(ground_y) <= 5.0:
+                            min_distance = min(min_distance, ground_t)
 
-                distances[i, j] = min_distance if min_distance != float("inf") else 30.0
+                # 設定距離，如果沒有碰撞就設為中等距離
+                distances[i, j] = min_distance if min_distance != float("inf") else 18.0
 
         return distances
 
@@ -355,13 +389,13 @@ class TestDataGenerator:
         return distances
 
     def _generate_cylinder(self) -> np.ndarray:
-        """生成圓柱體場景"""
+        """生成圓柱體場景 - 修復版，更大的圓柱體和限制地面"""
         distances = np.zeros((self.v_resolution, self.h_resolution))
 
-        # 圓柱體參數
-        cylinder_center = [3.0, 0.0]  # X, Y 位置
-        cylinder_radius = 0.8
-        cylinder_height = 2.5
+        # 修復後的圓柱體參數 - 更大更明顯
+        cylinder_center = [4.0, 0.0]  # X, Y 位置 - 正前方
+        cylinder_radius = 1.5  # 增大半徑（原本0.8 -> 1.5）
+        cylinder_height = 3.0  # 增加高度（原本2.5 -> 3.0）
         camera_height = 1.5
 
         for i, v_angle in enumerate(self.v_angles):
@@ -406,13 +440,20 @@ class TestDataGenerator:
                         if (x - cx) ** 2 + (y - cy) ** 2 <= cylinder_radius**2:
                             min_distance = min(min_distance, t)
 
-                # 地面碰撞
+                # 限制地面範圍 - 只在圓柱體附近顯示地面
                 if dz < 0:
                     t = -camera_height / dz
                     if t > 0:
-                        min_distance = min(min_distance, t)
+                        # 計算地面點位置
+                        ground_x = t * dx
+                        ground_y = t * dy
+                        
+                        # 只在圓柱體附近顯示地面（6x6米範圍）
+                        if abs(ground_x - cx) <= 3.0 and abs(ground_y - cy) <= 3.0:
+                            min_distance = min(min_distance, t)
 
-                distances[i, j] = min_distance if min_distance != float("inf") else 25.0
+                # 如果沒有碰撞，設為中等距離
+                distances[i, j] = min_distance if min_distance != float("inf") else 12.0
 
         return distances
 

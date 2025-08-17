@@ -104,7 +104,7 @@ class MainWindow:
         self.test_mode_active = False
         self.test_data_generator = None
         self.test_timer = None
-        self.test_update_interval = 100  # 毫秒
+        self.test_update_interval = 1000  # 毫秒
 
         # 創建主框架
         self.main_frame = ttk.Frame(self.root)
@@ -157,7 +157,7 @@ class MainWindow:
         scene_menu.add_command(label="房間環境", command=lambda: self._set_test_scene("room_environment"))
         scene_menu.add_command(label="球體物體", command=lambda: self._set_test_scene("sphere_objects"))
         scene_menu.add_command(label="隨機點雲", command=lambda: self._set_test_scene("random_points"))
-        scene_menu.add_command(label="移動物體", command=lambda: self._set_test_scene("moving_objects"))
+        scene_menu.add_command(label="移動球體（圓形+8字軌跡）", command=lambda: self._set_test_scene("moving_objects"))
         scene_menu.add_command(label="階梯", command=lambda: self._set_test_scene("stairs"))
         scene_menu.add_command(label="圓柱體", command=lambda: self._set_test_scene("cylinder"))
         
@@ -2313,7 +2313,7 @@ class MainWindow:
             "room_environment": "房間環境", 
             "sphere_objects": "球體物體",
             "random_points": "隨機點雲",
-            "moving_objects": "移動物體",
+            "moving_objects": "移動球體（圓形+8字軌跡）",
             "stairs": "階梯",
             "cylinder": "圓柱體"
         }

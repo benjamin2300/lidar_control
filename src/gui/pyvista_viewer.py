@@ -268,9 +268,9 @@ class PyVistaViewer:
                         self._offline_mode = True
                         self._qt_mode = False
             else:
-                print("[PyVista] 使用離線模式 (Qt 不可用或非 Windows 環境)")
-                self.plotter = pv.Plotter(off_screen=True, window_size=(800, 600))  # 改為 tuple
-                self._offline_mode = True
+                print("[PyVista] 使用可見模式 (啟用持續更新)")
+                self.plotter = pv.Plotter(off_screen=False, window_size=(800, 600))
+                self._offline_mode = False
 
             # 設定背景和主題
             self.plotter.set_background(self.background_color)
@@ -406,12 +406,9 @@ class PyVistaViewer:
             print(f"[PyVista] 獨立模式設置錯誤: {e}")
 
     def _show_standalone_window(self):
-        """顯示帶有 MenuBar 的 PyVista 視窗"""
+        """顯示 PyVista 視窗 - 修復版本，只顯示主視窗"""
         try:
             print("[PyVista] 啟動 3D 檢視器...")
-            
-            import pyvista as pv
-            import pyvistaqt as pvqt
             
             # 檢查是否有數據
             if self.current_point_cloud is None:
@@ -419,110 +416,66 @@ class PyVistaViewer:
                 messagebox.showinfo("提示", "請先切換到測試模式並生成測試數據，\n或連接 LiDAR 設備獲取實際數據")
                 return
             
-            print("[PyVista] 創建帶有 MenuBar 的視窗...")
+            # 檢查主 plotter 是否有效
+            if not self._is_plotter_valid():
+                print("[PyVista] 主 plotter 無效，重新創建...")
+                self._recreate_plotter()
             
-            # 嘗試使用 BackgroundPlotter 顯示完整 MenuBar
-            try:
-                # 創建帶有完整功能的 PyVista 視窗
-                display_plotter = pvqt.BackgroundPlotter(
-                    show=True,                    # 立即顯示
-                    window_size=(1200, 800),      # 視窗大小
-                    toolbar=True,                 # 啟用工具列
-                    menu_bar=True,                # 啟用選單列 ← 關鍵功能！
-                    editor=True,                  # 啟用編輯器面板
-                    auto_update=True,             # 自動更新
-                    title="LiDAR 點雲 3D 檢視器"   # 視窗標題
-                )
-                
-                print("[PyVista] BackgroundPlotter 創建成功，已啟用 MenuBar")
-                
-            except Exception as bg_error:
-                print(f"[PyVista] BackgroundPlotter 失敗: {bg_error}")
-                print("[PyVista] 回退到標準 Plotter...")
-                
-                # 回退到標準 Plotter
-                display_plotter = pv.Plotter(window_size=(1000, 700))
-                
-            # 設置背景
-            display_plotter.set_background(self.background_color)
+            print(f"[PyVista] Plotter 類型: {type(self.plotter)}")
             
-            print("[PyVista] 載入點雲數據...")
-            
-            # 創建點雲對象
-            point_cloud = pv.PolyData(self.current_point_cloud)
-            
-            # 添加距離數據作為標量
-            if hasattr(self, '_current_distances') and self._current_distances is not None:
-                point_cloud.point_data["distance"] = self._current_distances
-                scalar_name = "distance"
-                title = "距離 (m)"
+            # 根據 plotter 類型採取不同策略
+            if 'BackgroundPlotter' in str(type(self.plotter)):
+                # BackgroundPlotter 策略
+                print("[PyVista] 檢測到 BackgroundPlotter，使用背景模式...")
+                
+                try:
+                    # 確保視窗可見
+                    if hasattr(self.plotter, 'app_window'):
+                        if hasattr(self.plotter.app_window, 'show'):
+                            self.plotter.app_window.show()
+                            self.plotter.app_window.raise_()
+                            self.plotter.app_window.activateWindow()
+                            print("[PyVista] BackgroundPlotter 視窗已顯示")
+                        else:
+                            print("[PyVista] BackgroundPlotter 沒有 app_window.show 方法")
+                    
+                    # 確保有數據顯示
+                    if self.current_mesh is None:
+                        print("[PyVista] 重新載入數據到 BackgroundPlotter...")
+                        self._reload_current_data()
+                    
+                    # 強制更新和渲染
+                    if hasattr(self.plotter, 'update'):
+                        self.plotter.update()
+                    
+                    print(f"[PyVista] BackgroundPlotter 顯示 {len(self.current_point_cloud)} 個點")
+                    
+                except Exception as bg_error:
+                    print(f"[PyVista] BackgroundPlotter 顯示失敗: {bg_error}")
+                    
             else:
-                # 使用 Z 座標作為標量
-                point_cloud.point_data["height"] = self.current_point_cloud[:, 2]
-                scalar_name = "height"
-                title = "高度 (m)"
-            
-            # 添加點雲到場景
-            display_plotter.add_points(
-                point_cloud,
-                scalars=scalar_name,
-                cmap='viridis',
-                point_size=self.point_size,
-                render_points_as_spheres=False,
-                show_scalar_bar=True,
-                scalar_bar_args={
-                    "title": title,
-                    "n_labels": 5,
-                    "vertical": True,
-                    "position_x": 0.85,
-                    "position_y": 0.1,
-                    "width": 0.12,
-                    "height": 0.8
-                }
-            )
-            
-            # 添加坐標軸
-            display_plotter.add_axes(
-                xlabel="X (m)", 
-                ylabel="Y (m)", 
-                zlabel="Z (m)",
-                line_width=4
-            )
-            
-            print(f"[PyVista] 已載入 {len(self.current_point_cloud)} 個點")
-            
-            # 設置相機視角
-            display_plotter.view_isometric()
-            
-            # 根據 Plotter 類型選擇顯示方式
-            if hasattr(display_plotter, 'show'):
-                if 'BackgroundPlotter' in str(type(display_plotter)):
-                    # BackgroundPlotter 會自動保持顯示
-                    print("[PyVista] BackgroundPlotter 視窗已顯示")
-                    print("[PyVista] MenuBar 功能包含: File, View, Tools, Camera, Help")
-                else:
-                    # 標準 Plotter 需要顯式調用 show
-                    print("[PyVista] 顯示標準 Plotter 視窗...")
-                    try:
-                        display_plotter.show(interactive=True, auto_close=False)
-                        print("[PyVista] 標準視窗顯示成功")
-                    except Exception as show_error:
-                        print(f"[PyVista] 顯示失敗: {show_error}")
-                        display_plotter.show()  # 最基本的顯示
+                # 標準 Plotter 策略
+                print("[PyVista] 檢測到標準 Plotter，使用標準模式...")
+                
+                try:
+                    # 確保有數據顯示
+                    if self.current_mesh is None:
+                        print("[PyVista] 重新載入數據到標準 Plotter...")
+                        self._reload_current_data()
+                    
+                    # 顯示視窗
+                    if hasattr(self.plotter, 'show'):
+                        self.plotter.show(interactive=True, auto_close=False)
+                        print("[PyVista] 標準 Plotter 視窗已顯示")
+                    else:
+                        print("[PyVista] 標準 Plotter 沒有 show 方法")
+                        
+                except Exception as std_error:
+                    print(f"[PyVista] 標準 Plotter 顯示失敗: {std_error}")
             
         except Exception as e:
-            print(f"[PyVista] 顯示失敗: {e}")
-            messagebox.showerror("PyVista 錯誤", f"無法顯示 3D 視窗:\n{e}")
-            
-            # 最後的備用方案
-            try:
-                print("[PyVista] 嘗試備用顯示方案...")
-                import pyvista as pv
-                backup_plotter = pv.Plotter()
-                backup_plotter.add_text("PyVista 備用視窗\n請檢查 pyvistaqt 安裝", font_size=14)
-                backup_plotter.show()
-            except:
-                print("[PyVista] 所有顯示方案都失敗")
+            print(f"[PyVista] 顯示視窗失敗: {e}")
+            messagebox.showerror("PyVista 錯誤", f"無法顯示 3D 視窗:\n{e}\n\n請檢查 PyVista 和 Qt 安裝")
 
 
 
@@ -948,25 +901,31 @@ class PyVistaViewer:
                         except:
                             print("[PyVista] 所有坐標軸方法都失敗，跳過")
 
-            # 改進的相機視角更新
-            try:
-                if hasattr(self.plotter, "reset_camera"):
-                    self.plotter.reset_camera()
+            # 只在第一次設置相機視角，後續保持用戶視角
+            if not hasattr(self, "_camera_initialized") or not self._camera_initialized:
+                try:
+                    if hasattr(self.plotter, "reset_camera"):
+                        self.plotter.reset_camera()
 
-                    # 檢查數據範圍並調整視角
-                    if len(processed_points) > 0:
-                        x_min, x_max = np.min(processed_points[:, 0]), np.max(processed_points[:, 0])
-                        y_min, y_max = np.min(processed_points[:, 1]), np.max(processed_points[:, 1])
-                        z_min, z_max = np.min(processed_points[:, 2]), np.max(processed_points[:, 2])
+                        # 檢查數據範圍並調整視角
+                        if len(processed_points) > 0:
+                            x_min, x_max = np.min(processed_points[:, 0]), np.max(processed_points[:, 0])
+                            y_min, y_max = np.min(processed_points[:, 1]), np.max(processed_points[:, 1])
+                            z_min, z_max = np.min(processed_points[:, 2]), np.max(processed_points[:, 2])
 
-                        print(f"[PyVista] 數據範圍: X=[{x_min:.2f}, {x_max:.2f}], Y=[{y_min:.2f}, {y_max:.2f}], Z=[{z_min:.2f}, {z_max:.2f}]")
+                            print(f"[PyVista] 初始數據範圍: X=[{x_min:.2f}, {x_max:.2f}], Y=[{y_min:.2f}, {y_max:.2f}], Z=[{z_min:.2f}, {z_max:.2f}]")
 
-                        # 設置等距投影視角
-                        self.plotter.camera_position = "isometric"
-                        self.plotter.camera.zoom(0.8)
+                            # 設置等距投影視角（僅第一次）
+                            self.plotter.camera_position = "isometric"
+                            self.plotter.camera.zoom(0.8)
+                            self._camera_initialized = True
+                            print("[PyVista] 相機視角已初始化，後續更新將保持用戶視角")
 
-            except Exception as e:
-                print(f"[PyVista] 相機設置失敗: {e}")
+                except Exception as e:
+                    print(f"[PyVista] 相機初始化失敗: {e}")
+            else:
+                # 後續更新不重置相機，保持動畫流暢
+                print("[PyVista] 保持用戶相機視角，繼續更新動畫")
 
             self.current_point_cloud = processed_points
 
@@ -986,13 +945,8 @@ class PyVistaViewer:
             # 觸發渲染更新
             if self.plotter and self._is_plotter_valid():
                 try:
-                    # 在首次渲染時設置相機為等距投影視角
-                    if not hasattr(self, "_camera_initialized"):
-                        self.plotter.view_isometric()
-                        self._camera_initialized = True
-                        print("[PyVista] 相機視角已初始化為等距投影")
-
                     self.plotter.render()
+                    print(f"[PyVista] 渲染更新完成: {len(processed_points)} 個點")
                 except Exception as render_error:
                     print(f"[PyVista] 渲染更新失敗: {render_error}")
 
