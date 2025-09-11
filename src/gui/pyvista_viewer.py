@@ -535,6 +535,17 @@ class PyVistaViewer:
     def _recreate_plotter(self):
         """重新創建 plotter"""
         try:
+            # 保存相機狀態（如果已經初始化過）
+            saved_camera_position = None
+            was_camera_initialized = hasattr(self, "_camera_initialized") and self._camera_initialized
+            
+            if was_camera_initialized and self.plotter and hasattr(self.plotter, "camera_position"):
+                try:
+                    saved_camera_position = self.plotter.camera_position
+                    print(f"[PyVista] 保存相機狀態用於重新創建: {type(saved_camera_position)}")
+                except Exception as e:
+                    print(f"[PyVista] 無法保存相機狀態: {e}")
+            
             # 完全清理舊的 plotter
             if self.plotter:
                 try:
@@ -573,14 +584,26 @@ class PyVistaViewer:
             # 不在這裡添加坐標軸，留給 update_point_cloud 處理
             # 避免重複添加和位置衝突
 
-            # 設定相機視角
-            self.plotter.view_isometric()
+            # 恢復相機狀態或使用預設視角
+            if was_camera_initialized and saved_camera_position is not None:
+                try:
+                    self.plotter.camera_position = saved_camera_position
+                    self._camera_initialized = True  # 保持已初始化狀態
+                    print("[PyVista] 已恢復相機狀態")
+                except Exception as e:
+                    print(f"[PyVista] 恢復相機狀態失敗: {e}")
+                    # 如果恢復失敗，使用預設視角但保持初始化狀態
+                    self.plotter.view_isometric()
+                    self._camera_initialized = True
+            else:
+                # 設定預設相機視角
+                self.plotter.view_isometric()
+                self._camera_initialized = False  # 等待首次初始化
 
             # 重置mesh引用和渲染狀態標記
             self.current_mesh = None
             self._axes_added = False
             self._scalar_bar_added = False
-            self._camera_initialized = False
 
             # 如果有保存的點雲數據，重新載入
             if self.current_point_cloud is not None:
@@ -677,7 +700,7 @@ class PyVistaViewer:
                         self.plotter.clear()
                         self._axes_added = False  # 標記需要重新添加座標軸
                         self._scalar_bar_added = False  # 標記需要重新添加標量條
-                        self._camera_initialized = False  # 標記需要重新初始化相機
+                        # 注意：不重置 _camera_initialized，保持用戶的相機設定
             else:
                 print("[PyVista] plotter 無效，跳過清除操作")
         except Exception as e:
@@ -958,10 +981,13 @@ class PyVistaViewer:
         except Exception as e:
             print(f"[PyVista] 更新點雲錯誤: {e}")
             if hasattr(self, "_standalone_mode") and self._standalone_mode:
-                print("[PyVista] 檢測到嚴重錯誤，標記需要重新初始化")
+                print("[PyVista] 檢測到錯誤，標記需要重新初始化")
                 self._needs_recreation = True
-                if hasattr(self, "_camera_initialized"):
-                    delattr(self, "_camera_initialized")
+                # 注意：保留相機狀態，除非是 plotter 完全無效的嚴重錯誤
+                if not self._is_plotter_valid():
+                    print("[PyVista] plotter 完全無效，將重置相機狀態")
+                    if hasattr(self, "_camera_initialized"):
+                        delattr(self, "_camera_initialized")
 
         finally:
             self._is_updating = False
