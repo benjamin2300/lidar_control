@@ -143,26 +143,26 @@ class MainWindow:
         file_menu.add_separator()
         file_menu.add_command(label="退出", command=self._safe_exit)
 
-        # 測試菜單（新增）
-        test_menu = tk.Menu(menubar, tearoff=0)
-        menubar.add_cascade(label="測試", menu=test_menu)
-        test_menu.add_command(label="啟動測試模式", command=self._start_test_mode)
-        test_menu.add_command(label="停止測試模式", command=self._stop_test_mode)
-        test_menu.add_separator()
+        # 測試菜單（新增） - 暫時隱藏
+        # test_menu = tk.Menu(menubar, tearoff=0)
+        # menubar.add_cascade(label="測試", menu=test_menu)
+        # test_menu.add_command(label="啟動測試模式", command=self._start_test_mode)
+        # test_menu.add_command(label="停止測試模式", command=self._stop_test_mode)
+        # test_menu.add_separator()
         
-        # 測試場景子菜單
-        scene_menu = tk.Menu(test_menu, tearoff=0)
-        test_menu.add_cascade(label="切換場景", menu=scene_menu)
-        scene_menu.add_command(label="平坦地面", command=lambda: self._set_test_scene("flat_ground"))
-        scene_menu.add_command(label="房間環境", command=lambda: self._set_test_scene("room_environment"))
-        scene_menu.add_command(label="球體物體", command=lambda: self._set_test_scene("sphere_objects"))
-        scene_menu.add_command(label="隨機點雲", command=lambda: self._set_test_scene("random_points"))
-        scene_menu.add_command(label="移動球體（圓形+8字軌跡）", command=lambda: self._set_test_scene("moving_objects"))
-        scene_menu.add_command(label="階梯", command=lambda: self._set_test_scene("stairs"))
-        scene_menu.add_command(label="圓柱體", command=lambda: self._set_test_scene("cylinder"))
+        # # 測試場景子菜單
+        # scene_menu = tk.Menu(test_menu, tearoff=0)
+        # test_menu.add_cascade(label="切換場景", menu=scene_menu)
+        # scene_menu.add_command(label="平坦地面", command=lambda: self._set_test_scene("flat_ground"))
+        # scene_menu.add_command(label="房間環境", command=lambda: self._set_test_scene("room_environment"))
+        # scene_menu.add_command(label="球體物體", command=lambda: self._set_test_scene("sphere_objects"))
+        # scene_menu.add_command(label="隨機點雲", command=lambda: self._set_test_scene("random_points"))
+        # scene_menu.add_command(label="移動球體（圓形+8字軌跡）", command=lambda: self._set_test_scene("moving_objects"))
+        # scene_menu.add_command(label="階梯", command=lambda: self._set_test_scene("stairs"))
+        # scene_menu.add_command(label="圓柱體", command=lambda: self._set_test_scene("cylinder"))
         
-        test_menu.add_separator()
-        test_menu.add_command(label="測試設定", command=self._show_test_settings)
+        # test_menu.add_separator()
+        # test_menu.add_command(label="測試設定", command=self._show_test_settings)
 
         # 設置菜單
         settings_menu = tk.Menu(menubar, tearoff=0)
@@ -171,7 +171,7 @@ class MainWindow:
         settings_menu.add_command(label="掃描參數", command=self._show_scan_settings)
         settings_menu.add_command(label="數據格式", command=self._show_data_format_settings)
         settings_menu.add_separator()
-        settings_menu.add_command(label="3D視圖設置", command=self._show_3d_view_settings)
+        # settings_menu.add_command(label="3D視圖設置", command=self._show_3d_view_settings)  # 暫時隱藏
         settings_menu.add_command(
             label="顏色映射設置", command=self._show_color_mapping_settings
         )
@@ -209,26 +209,26 @@ class MainWindow:
         log_btn = ttk.Button(conn_frame, text="顯示日誌", command=self._show_log_window)
         log_btn.pack(side=tk.LEFT, padx=5)
 
-        # 測試模式控制區域（新增）
-        test_frame = ttk.LabelFrame(control_frame, text="測試模式", padding=10)
-        test_frame.pack(fill=tk.X, pady=5)
+        # 測試模式控制區域（新增） - 暫時隱藏
+        # test_frame = ttk.LabelFrame(control_frame, text="測試模式", padding=10)
+        # test_frame.pack(fill=tk.X, pady=5)
 
-        test_button_frame = ttk.Frame(test_frame)
-        test_button_frame.pack(fill=tk.X, pady=2)
+        # test_button_frame = ttk.Frame(test_frame)
+        # test_button_frame.pack(fill=tk.X, pady=2)
 
-        self.start_test_btn = ttk.Button(
-            test_button_frame, text="啟動測試", command=self._start_test_mode
-        )
-        self.start_test_btn.pack(side=tk.LEFT, padx=2)
+        # self.start_test_btn = ttk.Button(
+        #     test_button_frame, text="啟動測試", command=self._start_test_mode
+        # )
+        # self.start_test_btn.pack(side=tk.LEFT, padx=2)
 
-        self.stop_test_btn = ttk.Button(
-            test_button_frame, text="停止測試", command=self._stop_test_mode, state=tk.DISABLED
-        )
-        self.stop_test_btn.pack(side=tk.LEFT, padx=2)
+        # self.stop_test_btn = ttk.Button(
+        #     test_button_frame, text="停止測試", command=self._stop_test_mode, state=tk.DISABLED
+        # )
+        # self.stop_test_btn.pack(side=tk.LEFT, padx=2)
 
-        ttk.Button(
-            test_button_frame, text="測試設定", command=self._show_test_settings
-        ).pack(side=tk.LEFT, padx=2)
+        # ttk.Button(
+        #     test_button_frame, text="測試設定", command=self._show_test_settings
+        # ).pack(side=tk.LEFT, padx=2)
 
         # 掃描控制區域
         scan_frame = ttk.LabelFrame(control_frame, text="掃描控制", padding=10)
@@ -435,18 +435,18 @@ class MainWindow:
             viewer_frame = ttk.Frame(self.content_frame)
             viewer_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-            # 右側：PyVista 控制面板
-            control_frame = ttk.LabelFrame(
-                self.content_frame, text="PyVista 控制", width=250
-            )
-            control_frame.pack(side=tk.RIGHT, fill=tk.Y, padx=(5, 0))
-            control_frame.pack_propagate(False)
+            # 右側：PyVista 控制面板 - 暫時隱藏
+            # control_frame = ttk.LabelFrame(
+            #     self.content_frame, text="PyVista 控制", width=250
+            # )
+            # control_frame.pack(side=tk.RIGHT, fill=tk.Y, padx=(5, 0))
+            # control_frame.pack_propagate(False)
 
             # 創建 PyVista 檢視器，使用獨立的顏色映射
             self.pyvista_viewer = PyVistaViewer(viewer_frame)
-            self.pyvista_control_panel = PyVistaControlPanel(
-                control_frame, self.pyvista_viewer
-            )
+            # self.pyvista_control_panel = PyVistaControlPanel(
+            #     control_frame, self.pyvista_viewer
+            # )
 
             self.matplotlib_active = False
             self._log_message("PyVista 檢視器已啟動")
@@ -546,12 +546,8 @@ class MainWindow:
             if data is not None:
                 # PyVista 降採樣（針對大量點雲）
                 original_size = len(data)
-                if original_size > 50000:  # PyVista 可以處理更多點，但為了穩定性仍要限制
-                    sample_rate = max(1, original_size // 50000)
-                    data = data[::sample_rate]
-                    print(f"[PyVista] 降採樣: {original_size} -> {len(data)} 個點")
-                else:
-                    print(f"[PyVista] 降採樣: {original_size} -> {original_size} 個點")
+                # PyVista 顯示完整點雲數據，無降採樣限制
+                print(f"[PyVista] 顯示完整點雲: {original_size} 個點")
 
                 if data.shape[1] >= 6:
                     # 真實掃描數據

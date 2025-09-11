@@ -963,25 +963,16 @@ class PyVistaViewer:
 
     def _downsample_points(self, points: np.ndarray) -> np.ndarray:
         """
-        降採樣點雲數據以提升效能
-
+        原本的降採樣功能已停用，直接返回原始點雲數據
+        
         Args:
             points: 原始點雲數據
 
         Returns:
-            降採樣後的點雲數據
+            完整的原始點雲數據
         """
-        if len(points) <= self.max_display_points:
-            return points
-
-        # 計算降採樣因子
-        downsample_factor = len(points) // self.max_display_points
-
-        # 均勻降採樣
-        downsampled = points[::downsample_factor]
-
-        print(f"[PyVista] 降採樣: {len(points)} -> {len(downsampled)} 個點")
-        return downsampled
+        print(f"[PyVista] 顯示完整點雲: {len(points)} 個點")
+        return points
 
     def set_point_size(self, size: float):
         """設定點雲大小"""
