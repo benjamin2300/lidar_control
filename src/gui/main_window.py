@@ -1123,21 +1123,21 @@ class MainWindow:
         # 如果有數據，繪製點雲
         if data is not None:
             if data.shape[1] >= 6:
-                # 真實掃描數據，直接用XYZ - 使用新的顏色映射
+                # 真實掃描數據，直接用XYZ - 使用新的顏色映射（修正左右相反）
                 self.color_mapper.plot_distance_colors(
                     self.ax1,
                     data[:, 3],
-                    data[:, 0],
+                    -data[:, 0],  # 修正：將X座標取反
                     data[:, 1],
                     data[:, 2],
                     self.point_size,
                 )
                 self.color_mapper.plot_distance_colors(
-                    self.ax2, data[:, 3], data[:, 0], data[:, 1], None, self.point_size
+                    self.ax2, data[:, 3], -data[:, 0], data[:, 1], None, self.point_size  # 修正：將X座標取反
                 )
             else:
-                # 舊的測試數據，極座標轉換 - 使用新的顏色映射
-                x_coords = data[:, 0] * np.cos(data[:, 1])
+                # 舊的測試數據，極座標轉換 - 使用新的顏色映射（修正左右相反）
+                x_coords = -data[:, 0] * np.cos(data[:, 1])  # 修正：將X座標取反
                 y_coords = data[:, 0] * np.sin(data[:, 1])
                 distances = data[:, 3]  # 假設第4列是距離
 

@@ -721,6 +721,11 @@ class PyVistaViewer:
         try:
             # 降採樣處理大型點雲
             processed_points = self._downsample_points(points)
+            
+            # 修正左右相反問題：將X座標取反
+            if len(processed_points) > 0:
+                processed_points = processed_points.copy()  # 避免修改原始數據
+                processed_points[:, 0] = -processed_points[:, 0]  # X座標取反
 
             # 準備顏色數據
             if distances is not None and len(distances) == len(processed_points):
