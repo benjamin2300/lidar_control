@@ -5,6 +5,7 @@ from ttkthemes import ThemedTk
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
+from matplotlib.gridspec import GridSpec
 import numpy as np
 from typing import Optional, Dict, Any
 import socket
@@ -60,7 +61,11 @@ class MainWindow:
 
         # 設置主視窗
         self.root.title("LiDAR 控制系統")
-        self.root.geometry("1200x900")
+        self.root.geometry("1600x800")  # 增大寬度適應新的 12×5 圖表 + 300px 操作欄
+
+        # 設置視窗最小大小，防止內容被擠壓
+        self.root.minsize(1500, 700)
+
         # 設置安全退出處理
         self.root.protocol("WM_DELETE_WINDOW", self._safe_exit)
 
@@ -85,10 +90,13 @@ class MainWindow:
 
         # 初始化距離顏色映射器
         self.color_mapper = DistanceColorMapper()
-        
+
         # 圖例狀態記錄（用於避免不必要的重繪）
         self.last_legend_info = None
         self.last_max_distance = None
+
+        # 共享 colorbar 引用（用於清理）
+        self.shared_colorbar = None
 
         # 角度範圍設定
         self.horizontal_range = [-30, 30]  # 水平角度範圍 (度)
@@ -314,24 +322,35 @@ class MainWindow:
         chart_frame = ttk.Frame(content_frame)
         chart_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        # 創建圖表
-        self.fig = Figure(figsize=(8, 6))
+        # 創建圖表（改用 GridSpec 佈局）
+        self.fig = Figure(figsize=(12, 5))
+
+        # 使用 GridSpec 創建佈局：2行2列
+        # 第一行：3D圖 | 2D圖
+        # 第二行：共享 colorbar（跨越兩列）
+        self.gs = GridSpec(2, 2, figure=self.fig,
+                          height_ratios=[20, 1],  # 圖表:colorbar = 20:1
+                          width_ratios=[1, 1],     # 3D圖:2D圖 = 1:1
+                          hspace=0.25,             # 行間距
+                          wspace=0.3)              # 列間距
+
         self.canvas = FigureCanvasTkAgg(self.fig, master=chart_frame)
         self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
 
         # 創建子圖
-        self.ax1 = self.fig.add_subplot(121, projection="3d")
-        self.ax2 = self.fig.add_subplot(122)
+        self.ax1 = self.fig.add_subplot(self.gs[0, 0], projection="3d")  # 3D 圖
+        self.ax2 = self.fig.add_subplot(self.gs[0, 1])                   # 2D 圖
+        self.cax = self.fig.add_subplot(self.gs[1, :])                   # 底部共享 colorbar 軸
 
         # 右側：顏色對照圖例和控制面板
-        legend_frame = ttk.LabelFrame(content_frame, text="距離顏色對照", width=250)
+        legend_frame = ttk.LabelFrame(content_frame, text="距離顏色對照", width=300)
         legend_frame.pack(side=tk.RIGHT, fill=tk.Y, padx=(5, 0))
         legend_frame.pack_propagate(False)
 
         # 顏色對照表
         self._create_color_legend(legend_frame)
 
-        self.fig.tight_layout()
+        # 調整子圖佈局（移除 tight_layout，因為我們使用自定義 GridSpec）
 
         # 初始化matplotlib為預設檢視器
         self._setup_matplotlib_viewer()
@@ -400,24 +419,35 @@ class MainWindow:
         chart_frame = ttk.Frame(self.content_frame)
         chart_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        # 創建圖表
-        self.fig = Figure(figsize=(8, 6))
+        # 創建圖表（改用 GridSpec 佈局）
+        self.fig = Figure(figsize=(12, 5))
+
+        # 使用 GridSpec 創建佈局：2行2列
+        # 第一行：3D圖 | 2D圖
+        # 第二行：共享 colorbar（跨越兩列）
+        self.gs = GridSpec(2, 2, figure=self.fig,
+                          height_ratios=[20, 1],  # 圖表:colorbar = 20:1
+                          width_ratios=[1, 1],     # 3D圖:2D圖 = 1:1
+                          hspace=0.25,             # 行間距
+                          wspace=0.3)              # 列間距
+
         self.canvas = FigureCanvasTkAgg(self.fig, master=chart_frame)
         self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
 
         # 創建子圖
-        self.ax1 = self.fig.add_subplot(121, projection="3d")
-        self.ax2 = self.fig.add_subplot(122)
+        self.ax1 = self.fig.add_subplot(self.gs[0, 0], projection="3d")  # 3D 圖
+        self.ax2 = self.fig.add_subplot(self.gs[0, 1])                   # 2D 圖
+        self.cax = self.fig.add_subplot(self.gs[1, :])                   # 底部共享 colorbar 軸
 
         # 右側：顏色對照圖例和控制面板
-        legend_frame = ttk.LabelFrame(self.content_frame, text="距離顏色對照", width=250)
+        legend_frame = ttk.LabelFrame(self.content_frame, text="距離顏色對照", width=300)
         legend_frame.pack(side=tk.RIGHT, fill=tk.Y, padx=(5, 0))
         legend_frame.pack_propagate(False)
 
         # 顏色對照表
         self._create_color_legend(legend_frame)
 
-        self.fig.tight_layout()
+        # 調整子圖佈局（移除 tight_layout，因為我們使用自定義 GridSpec）
         self.matplotlib_active = True
 
     def _setup_pyvista_viewer(self) -> None:
@@ -710,40 +740,74 @@ class MainWindow:
             return
             
         # 獲取當前的顏色映射信息
-        current_legend_info = self.color_mapper.get_legend_info()
         current_max_distance = self.color_mapper.current_max_distance
-        
+
+        # 根據模式獲取不同的圖例信息
+        if self.color_mapper.gradient_mode:
+            # 漸變模式：顯示說明文字，不顯示顏色方塊
+            if current_max_distance > 0:
+                # 生成智能刻度用於顯示範圍
+                smart_ticks = self.color_mapper.generate_smart_ticks(current_max_distance)
+                current_legend_info = [
+                    ("漸變模式說明:", "text"),  # 純文字標題
+                    ("", ""),  # 分隔行
+                    (f"• 距離範圍: 0 - {current_max_distance:.1f} 公尺", "text"),
+                    (f"• 刻度數量: {len(smart_ticks)} 個", "text"),
+                    (f"• 刻度值: {smart_ticks[0]:.0f}, {smart_ticks[1]:.0f}, ..., {smart_ticks[-1]:.0f}m", "text"),
+                    ("", ""),  # 分隔行
+                    ("💡 顏色參考左側 matplotlib 圖表", "text")
+                ]
+            else:
+                current_legend_info = [
+                    ("漸變模式", "text"),
+                    ("等待數據...", "text")
+                ]
+        else:
+            # 離散模式：使用原有邏輯顯示顏色方塊
+            current_legend_info = self.color_mapper.get_legend_info()
+
         # 如果沒有數據，創建一個默認的圖例顯示
         is_default_legend = False
         if not current_legend_info or current_max_distance == 0:
-            current_legend_info = [
-                ("等待數據...", "lightgray"),
-                ("0-100m", "blue"),
-                ("100-200m", "green"), 
-                ("200-300m", "yellow"),
-                ("300m+", "red")
-            ]
+            if self.color_mapper.gradient_mode:
+                current_legend_info = [
+                    ("漸變模式", "text"),
+                    ("等待數據...", "text"),
+                    ("動態範圍調整", "text")
+                ]
+            else:
+                current_legend_info = [
+                    ("等待數據...", "lightgray"),
+                    ("0-100m", "blue"),
+                    ("100-200m", "green"),
+                    ("200-300m", "yellow"),
+                    ("300m+", "red")
+                ]
             current_max_distance = 400.0  # 預設比例尺
             is_default_legend = True
         
         # 檢查是否需要更新
         is_first_time = self.last_max_distance is None
-        
+
         # 從預設切換到實際數據時，一定要更新
-        was_default = (self.last_max_distance == 400.0 and 
-                      self.last_legend_info and 
-                      len(self.last_legend_info) == 5 and 
+        was_default = (self.last_max_distance == 400.0 and
+                      self.last_legend_info and
+                      len(self.last_legend_info) == 5 and
                       self.last_legend_info[0][0] == "等待數據...")
-        
+
         switching_to_real_data = was_default and not is_default_legend
-        
+
         # 距離顯著變化（但不在預設範圍內）
-        distance_changed = (not is_first_time and 
-                          not was_default and 
+        distance_changed = (not is_first_time and
+                          not was_default and
                           not is_default_legend and
                           abs(current_max_distance - self.last_max_distance) > 1.0)
-        
-        needs_update = is_first_time or switching_to_real_data or distance_changed
+
+        # 檢查模式是否變化
+        mode_changed = (hasattr(self, '_last_gradient_mode') and
+                       self._last_gradient_mode != self.color_mapper.gradient_mode)
+
+        needs_update = is_first_time or switching_to_real_data or distance_changed or mode_changed
         
         if not needs_update:
             # 不需要更新，跳過重繪以避免閃爍
@@ -752,10 +816,19 @@ class MainWindow:
         # 記錄當前狀態供下次比較
         self.last_legend_info = current_legend_info.copy() if current_legend_info else None
         self.last_max_distance = current_max_distance
+        self._last_gradient_mode = self.color_mapper.gradient_mode
 
         # 清除舊的顯示
         for widget in self.legend_frame.winfo_children():
             widget.destroy()
+
+        # 添加模式標題作為第一個項目
+        mode_title = "漸變模式" if self.color_mapper.gradient_mode else "離散模式"
+        title_frame = ttk.Frame(self.legend_frame)
+        title_frame.pack(fill=tk.X, pady=(2, 8))
+        title_label = ttk.Label(title_frame, text=f"🎨 {mode_title}",
+                               font=("Arial", 9, "bold"))
+        title_label.pack()
 
         # 更新比例尺信息
         if hasattr(self, "scale_info_label") and self.scale_info_label.winfo_exists():
@@ -771,25 +844,49 @@ class MainWindow:
             range_frame = ttk.Frame(self.legend_frame)
             range_frame.pack(fill=tk.X, pady=1)
 
-            # 顏色方塊 (使用Canvas繪製)
-            color_canvas = tk.Canvas(
-                range_frame, width=18, height=18, highlightthickness=0
-            )
-            color_canvas.pack(side=tk.LEFT, padx=(0, 5))
+            # 處理分隔行（空白行）
+            if range_text == "" and color == "":
+                # 創建一個空的分隔行
+                separator = ttk.Frame(range_frame, height=5)
+                separator.pack(fill=tk.X)
+                continue
 
-            # 轉換顏色名稱為實際顏色
-            try:
-                # 創建一個小的顏色方塊
-                color_canvas.create_rectangle(0, 0, 18, 18, fill=color, outline="black")
-            except tk.TclError:
-                # 如果顏色名稱無效，使用灰色
-                color_canvas.create_rectangle(
-                    0, 0, 18, 18, fill="gray", outline="black"
-                )
+            # 根據 color 類型決定顯示方式
+            if color == "text":
+                # 純文字模式：不顯示顏色方塊
+                # 根據內容調整字體樣式
+                if range_text.endswith(":") or range_text.startswith("漸變模式"):
+                    font_style = ("Arial", 9, "bold")
+                elif "💡" in range_text:
+                    font_style = ("Arial", 8, "italic")
+                elif range_text.startswith("•"):
+                    font_style = ("Arial", 8)
+                else:
+                    font_style = ("Arial", 8)
 
-            # 範圍標籤
-            range_label = ttk.Label(range_frame, text=range_text, font=("Arial", 8))
-            range_label.pack(side=tk.LEFT)
+                range_label = ttk.Label(range_frame, text=range_text, font=font_style)
+                range_label.pack(side=tk.LEFT, padx=(5, 0))
+
+            else:
+                # 顏色方塊模式：顯示顏色方塊和標籤
+                if color:
+                    color_canvas = tk.Canvas(
+                        range_frame, width=18, height=18, highlightthickness=0
+                    )
+                    color_canvas.pack(side=tk.LEFT, padx=(0, 5))
+
+                    # 轉換顏色名稱為實際顏色
+                    try:
+                        color_canvas.create_rectangle(0, 0, 18, 18, fill=color, outline="black")
+                    except tk.TclError:
+                        color_canvas.create_rectangle(0, 0, 18, 18, fill="gray", outline="black")
+                else:
+                    # 無顏色時顯示空白對齊
+                    spacer = ttk.Frame(range_frame, width=23)
+                    spacer.pack(side=tk.LEFT)
+
+                range_label = ttk.Label(range_frame, text=range_text, font=("Arial", 8))
+                range_label.pack(side=tk.LEFT)
         
         # 強制刷新父容器布局
         self.legend_frame.update_idletasks()
@@ -1121,32 +1218,86 @@ class MainWindow:
             )
 
         # 如果有數據，繪製點雲
+        colorbar_created = False
         if data is not None:
             if data.shape[1] >= 6:
-                # 真實掃描數據，直接用XYZ - 使用新的顏色映射（修正左右相反）
-                self.color_mapper.plot_distance_colors(
+                # 真實掃描數據，直接用XYZ - 使用新的顏色映射
+                scatter_3d = self.color_mapper.plot_distance_colors(
                     self.ax1,
                     data[:, 3],
-                    -data[:, 0],  # 修正：將X座標取反
+                    data[:, 0],  # 恢復：使用原始X座標（角度已在data_processor修正）
                     data[:, 1],
                     data[:, 2],
                     self.point_size,
                 )
-                self.color_mapper.plot_distance_colors(
-                    self.ax2, data[:, 3], -data[:, 0], data[:, 1], None, self.point_size  # 修正：將X座標取反
+                scatter_2d = self.color_mapper.plot_distance_colors(
+                    self.ax2, data[:, 3], data[:, 0], data[:, 1], None, self.point_size  # 恢復：使用原始X座標
                 )
+
+                # 在漸變模式下創建共享 colorbar
+                if self.color_mapper.gradient_mode and scatter_3d is not None:
+                    max_distance = np.max(data[:, 3]) * 1.1
+                    smart_ticks = self.color_mapper.generate_smart_ticks(max_distance)
+
+                    # 移除舊的 colorbar
+                    if hasattr(self, 'shared_colorbar') and self.shared_colorbar is not None:
+                        self.shared_colorbar.remove()
+
+                    # 清空 colorbar 軸並確保可見
+                    self.cax.clear()
+                    self.cax.set_visible(True)
+
+                    # 創建共享 colorbar（使用其中一個 scatter 對象即可）
+                    self.shared_colorbar = plt.colorbar(scatter_3d, cax=self.cax,
+                                                       label='距離 (m)', orientation='horizontal')
+                    self.shared_colorbar.set_ticks(smart_ticks)
+                    self.shared_colorbar.set_ticklabels([f'{tick:.1f}' for tick in smart_ticks])
+
+                    colorbar_created = True
+
             else:
-                # 舊的測試數據，極座標轉換 - 使用新的顏色映射（修正左右相反）
-                x_coords = -data[:, 0] * np.cos(data[:, 1])  # 修正：將X座標取反
+                # 舊的測試數據，極座標轉換 - 使用新的顏色映射
+                x_coords = data[:, 0] * np.cos(data[:, 1])  # 恢復：使用原始極座標轉換
                 y_coords = data[:, 0] * np.sin(data[:, 1])
                 distances = data[:, 3]  # 假設第4列是距離
 
-                self.color_mapper.plot_distance_colors(
+                scatter_3d = self.color_mapper.plot_distance_colors(
                     self.ax1, distances, x_coords, y_coords, data[:, 2], self.point_size
                 )
-                self.color_mapper.plot_distance_colors(
+                scatter_2d = self.color_mapper.plot_distance_colors(
                     self.ax2, distances, x_coords, y_coords, None, self.point_size
                 )
+
+                # 在漸變模式下創建共享 colorbar
+                if self.color_mapper.gradient_mode and scatter_3d is not None:
+                    max_distance = np.max(distances) * 1.1
+                    smart_ticks = self.color_mapper.generate_smart_ticks(max_distance)
+
+                    # 移除舊的 colorbar
+                    if hasattr(self, 'shared_colorbar') and self.shared_colorbar is not None:
+                        self.shared_colorbar.remove()
+
+                    # 清空 colorbar 軸並確保可見
+                    self.cax.clear()
+                    self.cax.set_visible(True)
+
+                    # 創建共享 colorbar（使用其中一個 scatter 對象即可）
+                    self.shared_colorbar = plt.colorbar(scatter_3d, cax=self.cax,
+                                                       label='距離 (m)', orientation='horizontal')
+                    self.shared_colorbar.set_ticks(smart_ticks)
+                    self.shared_colorbar.set_ticklabels([f'{tick:.1f}' for tick in smart_ticks])
+
+                    colorbar_created = True
+
+        # 如果沒有創建 colorbar，清理舊的（切換到離散模式或無數據時）
+        if not colorbar_created:
+            if hasattr(self, 'shared_colorbar') and self.shared_colorbar is not None:
+                self.shared_colorbar.remove()
+                self.shared_colorbar = None
+            # 清空 colorbar 軸
+            if hasattr(self, 'cax'):
+                self.cax.clear()
+                self.cax.set_visible(False)
         else:
             # 沒有數據時，顯示提示信息
             if self.fixed_scale_enabled:
@@ -1204,7 +1355,7 @@ class MainWindow:
 
         # 只在 matplotlib 模式下更新畫布
         if hasattr(self, "fig") and hasattr(self, "canvas"):
-            self.fig.tight_layout()
+            # 使用自定義 GridSpec 佈局，不需要 tight_layout
             self.canvas.draw()
 
     def _apply_fixed_scale(self):

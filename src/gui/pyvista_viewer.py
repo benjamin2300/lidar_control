@@ -745,29 +745,22 @@ class PyVistaViewer:
             # 降採樣處理大型點雲
             processed_points = self._downsample_points(points)
             
-            # 修正左右相反問題：將X座標取反
-            if len(processed_points) > 0:
-                processed_points = processed_points.copy()  # 避免修改原始數據
-                processed_points[:, 0] = -processed_points[:, 0]  # X座標取反
+            # 座標修正已在data_processor中處理，此處不再需要額外修改
+            # if len(processed_points) > 0:
+            #     processed_points = processed_points.copy()  # 避免修改原始數據
+            #     processed_points[:, 0] = -processed_points[:, 0]  # X座標取反
 
             # 準備顏色數據
             if distances is not None and len(distances) == len(processed_points):
                 raw_distances = distances[: len(processed_points)]
-                
-                # 在同步模式下，直接使用距離值而不是映射到索引
-                if self.color_mode == "sync_with_matplotlib" and self.color_mapper:
-                    # 同步模式：使用實際距離值，而不是顏色索引
-                    scalars = raw_distances
-                    use_discrete_colormap = True
-                else:
-                    scalars = raw_distances
-                    use_discrete_colormap = False
+                scalars = raw_distances
+                use_gradient_mode = self.color_mapper and self.color_mapper.gradient_mode
             elif colors is not None and len(colors) == len(processed_points):
                 scalars = colors[: len(processed_points)]
-                use_discrete_colormap = False
+                use_gradient_mode = False
             else:
                 scalars = processed_points[:, 2]
-                use_discrete_colormap = False
+                use_gradient_mode = False
 
             # 創建 PyVista 點雲對象
             point_cloud = pv.PolyData(processed_points)
@@ -784,51 +777,86 @@ class PyVistaViewer:
             # 計算合適的標籤數量和格式
             scalar_min = np.min(scalars)
             scalar_max = np.max(scalars)
-            scalar_range_val = scalar_max - scalar_min
-            
-            # 根據數據範圍選擇合適的標籤數量和格式
-            if scalar_range_val > 1000:
-                n_labels = 4  # 大範圍用較少標籤
-                fmt = "%.0f"  # 整數顯示
-            elif scalar_range_val > 100:
-                n_labels = 5
-                fmt = "%.0f"
-            elif scalar_range_val > 10:
-                n_labels = 6
-                fmt = "%.1f"
-            else:
-                n_labels = 6
-                fmt = "%.2f"
 
-            if (
-                self.color_mode == "sync_with_matplotlib"
-                and self.color_mapper
-                and hasattr(self, "pv_colormap")
-                and use_discrete_colormap
-            ):
-                # 同步模式：使用實際距離值顯示
-                scalar_bar_args = (
-                    {
-                        "title": "距離 (m)",
-                        "n_labels": n_labels,
-                        "fmt": fmt,
-                        "position_x": 0.82,
-                        "position_y": 0.15,
-                        "width": 0.15,
-                        "height": 0.5,
-                        "label_font_size": 9,
-                        "title_font_size": 11,
-                        "color": "black",
-                        "font_family": "arial",
-                        "vertical": True
-                    }
-                    if show_scalar_bar
-                    else None
+            # 在漸變模式下使用智能刻度
+            if use_gradient_mode and self.color_mapper:
+                max_distance = scalar_max * 1.1
+                smart_ticks = self.color_mapper.generate_smart_ticks(max_distance)
+                n_labels = len(smart_ticks)
+
+                # 根據距離範圍選擇格式
+                if max_distance > 100:
+                    fmt = "%.0f"
+                else:
+                    fmt = "%.1f"
+            else:
+                # 原有邏輯
+                scalar_range_val = scalar_max - scalar_min
+                if scalar_range_val > 1000:
+                    n_labels = 4  # 大範圍用較少標籤
+                    fmt = "%.0f"  # 整數顯示
+                elif scalar_range_val > 100:
+                    n_labels = 5
+                    fmt = "%.0f"
+                elif scalar_range_val > 10:
+                    n_labels = 6
+                    fmt = "%.1f"
+                else:
+                    n_labels = 6
+                    fmt = "%.2f"
+
+            # 配置 scalar bar 參數
+            scalar_bar_args = (
+                {
+                    "title": "距離 (m)",
+                    "n_labels": n_labels,
+                    "fmt": fmt,
+                    "position_x": 0.82,
+                    "position_y": 0.15,
+                    "width": 0.15,
+                    "height": 0.5,
+                    "label_font_size": 9,
+                    "title_font_size": 11,
+                    "color": "black",
+                    "font_family": "arial",
+                    "vertical": True
+                }
+                if show_scalar_bar
+                else None
+            )
+
+            point_cloud.set_active_scalars("values")
+
+            if use_gradient_mode:
+                # 漸變模式：使用連續顏色映射
+                selected_cmap = self.color_mapper.get_colormap()
+                cmap_name = selected_cmap.name if hasattr(selected_cmap, 'name') else self.color_mapper.gradient_colormap
+
+                # 使用動態範圍
+                max_distance = scalar_max * 1.1
+                scalar_range = [0, max_distance]
+
+                self.current_mesh = self.plotter.add_points(
+                    point_cloud,
+                    scalars="values",
+                    cmap=cmap_name,
+                    point_size=self.point_size,
+                    render_points_as_spheres=False,
+                    opacity=1.0,
+                    show_scalar_bar=show_scalar_bar,
+                    scalar_bar_args=scalar_bar_args,
+                    clim=scalar_range,
                 )
 
-                # 使用實際距離範圍
+                print(f"[PyVista] 漸變模式渲染，距離範圍: [0, {max_distance:.1f}]")
+            elif (
+                self.color_mode == "sync_with_matplotlib"
+                and self.color_mapper
+                and not use_gradient_mode
+                and hasattr(self, "pv_colormap")
+            ):
+                # 離散模式：使用自定義離散顏色映射
                 scalar_range = [scalar_min, scalar_max]
-                point_cloud.set_active_scalars("values")
 
                 self.current_mesh = self.plotter.add_points(
                     point_cloud,
@@ -842,30 +870,9 @@ class PyVistaViewer:
                     clim=scalar_range,
                 )
 
-                print(f"[PyVista] 同步模式渲染，距離範圍: [{scalar_min:.2f}, {scalar_max:.2f}]")
+                print(f"[PyVista] 離散模式渲染，距離範圍: [{scalar_min:.2f}, {scalar_max:.2f}]")
             else:
-                # 獨立模式：使用標準的連續顏色映射
-                scalar_bar_args = (
-                    {
-                        "title": "距離 (m)",
-                        "fmt": fmt,
-                        "n_labels": n_labels,
-                        "position_x": 0.82,
-                        "position_y": 0.15,
-                        "width": 0.15,
-                        "height": 0.5,
-                        "label_font_size": 9,
-                        "title_font_size": 11,
-                        "color": "black",
-                        "font_family": "arial",
-                        "vertical": True
-                    }
-                    if show_scalar_bar
-                    else None
-                )
-
-                point_cloud.set_active_scalars("values")
-
+                # 標準模式：使用預設連續顏色映射
                 self.current_mesh = self.plotter.add_points(
                     point_cloud,
                     scalars="values",
@@ -877,7 +884,7 @@ class PyVistaViewer:
                     scalar_bar_args=scalar_bar_args,
                 )
 
-                print(f"[PyVista] 獨立模式渲染，距離範圍: [{scalar_min:.2f}, {scalar_max:.2f}]，顏色方案: {self.color_scheme}")
+                print(f"[PyVista] 標準模式渲染，使用 {self.color_scheme} colormap")
 
             # 標記標量條已添加
             if show_scalar_bar:

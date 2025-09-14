@@ -1,6 +1,6 @@
 """
 距離顏色映射器模組
-提供每2公尺變換顏色的映射機制，支援8種基本顏色×2種亮度=16種顏色
+支援離散顏色和連續漸變兩種模式
 """
 
 import numpy as np
@@ -13,12 +13,15 @@ from typing import List, Tuple, Optional, Dict, Any
 
 class DistanceColorMapper:
     """距離顏色映射器類別"""
-    
+
     def __init__(self):
-        # 定義8種基本顏色和2種亮度
+        # 模式設定
+        self.gradient_mode = True  # 預設使用漸變模式
+
+        # 定義8種基本顏色和2種亮度（離散模式用）
         self.base_colors = [
             'red',        # 紅色
-            'darkorange', # 橙色  
+            'darkorange', # 橙色
             'gold',       # 黃色
             'green',      # 綠色
             'cyan',       # 青色
@@ -26,8 +29,8 @@ class DistanceColorMapper:
             'purple',     # 紫色
             'hotpink'     # 粉紅色
         ]
-        
-        # 創建16種顏色（8種基本色×2種亮度）
+
+        # 創建16種顏色（8種基本色×2種亮度）（離散模式用）
         self.colors = []
         for base_color in self.base_colors:
             # 正常亮度
@@ -49,17 +52,22 @@ class DistanceColorMapper:
                 self.colors.append('indigo')
             elif base_color == 'hotpink':
                 self.colors.append('deeppink')
-        
-        # 距離映射設定
+
+        # 離散模式設定
         self.distance_per_color = 2.0  # 每2公尺變換一種顏色
         self.max_distance_for_colors = 32.0  # 32公尺內使用不同顏色
         self.overflow_color = 'deeppink'  # 超過32公尺使用的顏色
-        
+
+        # 漸變模式設定
+        self.gradient_colormap = 'viridis'  # 預設使用 viridis
+        self.custom_gradient_colors = ['blue', 'green', 'yellow', 'red']  # 自定義漸變
+
         # 當前比例尺設定（用於動態調整）
         self.current_max_distance = 200.0  # 預設最大距離
-        
-        print(f"[DistanceColorMapper] 初始化完成，共 {len(self.colors)} 種顏色")
-        print(f"[DistanceColorMapper] 顏色列表: {self.colors}")
+
+        print(f"[DistanceColorMapper] 初始化完成，模式: {'漸變' if self.gradient_mode else '離散'}")
+        if not self.gradient_mode:
+            print(f"[DistanceColorMapper] 離散模式: 共 {len(self.colors)} 種顏色")
     
     def map_distances_to_colors(self, distances: np.ndarray) -> np.ndarray:
         """
@@ -101,41 +109,63 @@ class DistanceColorMapper:
         
         return self.colors[color_index]
     
-    def plot_distance_colors(self, ax, distances: np.ndarray, x: np.ndarray, 
-                           y: np.ndarray, z: Optional[np.ndarray] = None, 
+    def plot_distance_colors(self, ax, distances: np.ndarray, x: np.ndarray,
+                           y: np.ndarray, z: Optional[np.ndarray] = None,
                            point_size: float = 1.0):
         """
         在給定的軸上繪製距離顏色映射的點雲
-        
+
         Args:
             ax: matplotlib 軸對象
             distances: 距離數組
             x, y: 點雲的 X, Y 座標
             z: 點雲的 Z 座標（3D 繪圖時使用）
             point_size: 點的大小
+
+        Returns:
+            matplotlib ScalarMappable 對象（用於創建 colorbar）
         """
         if len(distances) == 0:
-            return
-        
-        # 獲取顏色索引
-        color_indices = self.map_distances_to_colors(distances)
-        
-        # 為每個唯一的顏色索引繪製點
-        for color_idx in np.unique(color_indices):
-            mask = color_indices == color_idx
-            if not np.any(mask):
-                continue
-            
-            color = self.colors[color_idx]
-            
+            return None
+
+        if self.gradient_mode:
+            # 漸變模式：使用連續顏色映射
+            max_distance = np.max(distances) * 1.1
+            cmap = self.get_colormap()
+
             if z is not None:
                 # 3D 繪圖
-                ax.scatter(x[mask], y[mask], z[mask], 
-                          c=color, s=point_size, alpha=0.6, edgecolors='none')
+                scatter = ax.scatter(x, y, z, c=distances, cmap=cmap,
+                                   s=point_size, alpha=0.6, edgecolors='none',
+                                   vmin=0, vmax=max_distance)
             else:
                 # 2D 繪圖
-                ax.scatter(x[mask], y[mask], 
-                          c=color, s=point_size, alpha=0.6, edgecolors='none')
+                scatter = ax.scatter(x, y, c=distances, cmap=cmap,
+                                   s=point_size, alpha=0.6, edgecolors='none',
+                                   vmin=0, vmax=max_distance)
+
+            return scatter
+        else:
+            # 離散模式：使用原有邏輯
+            color_indices = self.map_distances_to_colors(distances)
+
+            for color_idx in np.unique(color_indices):
+                mask = color_indices == color_idx
+                if not np.any(mask):
+                    continue
+
+                color = self.colors[color_idx]
+
+                if z is not None:
+                    # 3D 繪圖
+                    ax.scatter(x[mask], y[mask], z[mask],
+                              c=color, s=point_size, alpha=0.6, edgecolors='none')
+                else:
+                    # 2D 繪圖
+                    ax.scatter(x[mask], y[mask],
+                              c=color, s=point_size, alpha=0.6, edgecolors='none')
+
+            return None
     
     def get_legend_info(self) -> List[Tuple[str, str]]:
         """
@@ -165,10 +195,96 @@ class DistanceColorMapper:
         
         return legend_info
     
+    def create_custom_colormap(self):
+        """創建自定義漸變顏色映射"""
+        return mcolors.LinearSegmentedColormap.from_list(
+            'custom_gradient', self.custom_gradient_colors, N=256
+        )
+
+    def get_colormap(self):
+        """獲取當前的顏色映射"""
+        if self.gradient_mode:
+            if self.gradient_colormap == 'custom':
+                return self.create_custom_colormap()
+            else:
+                return plt.cm.get_cmap(self.gradient_colormap)
+        else:
+            # 離散模式時返回預設
+            return plt.cm.get_cmap('viridis')
+
+    def generate_smart_ticks(self, max_distance: float, n_ticks: int = 6) -> np.ndarray:
+        """
+        生成智能刻度分布
+
+        Args:
+            max_distance: 最大距離
+            n_ticks: 刻度數量（預設6個）
+
+        Returns:
+            刻度值數組
+        """
+        if max_distance <= 30:
+            # 近距離：線性分布，但確保包含整數
+            ticks = np.linspace(0, max_distance, n_ticks)
+            # 嘗試調整到較好的數值
+            if max_distance <= 20:
+                step = max_distance / (n_ticks - 1)
+                if step > 2:
+                    rounded_step = round(step)
+                    ticks = np.arange(0, max_distance + rounded_step, rounded_step)[:n_ticks]
+                    if len(ticks) < n_ticks:
+                        ticks = np.append(ticks, max_distance)
+                        ticks = ticks[:n_ticks]
+
+        elif max_distance <= 100:
+            # 中距離：按百分比但取整到5的倍數
+            percentages = np.linspace(0, 1, n_ticks)
+            ticks = percentages * max_distance
+            # 取整到5的倍數
+            ticks = np.round(ticks / 5) * 5
+            ticks[0] = 0  # 確保起點為0
+            ticks[-1] = max_distance  # 確保終點為最大值
+
+        else:
+            # 遠距離：取整到10或20的倍數
+            step = max_distance / (n_ticks - 1)
+            if step >= 20:
+                rounded_step = round(step / 20) * 20
+            else:
+                rounded_step = round(step / 10) * 10
+
+            ticks = np.arange(0, max_distance + rounded_step, rounded_step)[:n_ticks]
+            if len(ticks) < n_ticks:
+                ticks = np.append(ticks, max_distance)
+                ticks = ticks[:n_ticks]
+
+        # 確保不重複且遞增
+        ticks = np.unique(ticks)
+        if len(ticks) < n_ticks:
+            # 如果去重後數量不足，補充線性分布
+            additional = np.linspace(0, max_distance, n_ticks)
+            ticks = np.unique(np.concatenate([ticks, additional]))[:n_ticks]
+        elif len(ticks) > n_ticks:
+            # 如果超過，選擇最均勻的子集
+            indices = np.linspace(0, len(ticks) - 1, n_ticks, dtype=int)
+            ticks = ticks[indices]
+
+        return ticks[:n_ticks]
+
     def set_max_distance(self, max_distance: float):
         """設置當前最大距離比例尺"""
         self.current_max_distance = max_distance
         print(f"[DistanceColorMapper] 設置最大距離比例尺: {max_distance:.1f}m")
+
+    def set_gradient_mode(self, gradient_mode: bool):
+        """設置顯示模式"""
+        old_mode = self.gradient_mode
+        self.gradient_mode = gradient_mode
+        mode_text = "漸變" if gradient_mode else "離散"
+        print(f"[DistanceColorMapper] 切換到{mode_text}模式")
+
+        # 返回是否發生了變化
+        return old_mode != gradient_mode
     
     def show_color_mapping_dialog(self, parent):
         """顯示顏色映射設定對話框"""
