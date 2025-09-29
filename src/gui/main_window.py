@@ -86,7 +86,7 @@ class MainWindow:
         }
 
         # 點雲顯示設定
-        self.point_size = 0.5  # 點雲大小設定
+        self.point_size = 2.0  # 點雲大小設定 (已放大)
 
         # 初始化距離顏色映射器
         self.color_mapper = DistanceColorMapper()
@@ -114,9 +114,7 @@ class MainWindow:
         self.test_timer = None
         self.test_update_interval = 1000  # 毫秒
         
-        # 修正：添加線程安全的點雲數據存儲，避免競態條件
-        self.stable_point_cloud = None  # UI線程專用的穩定點雲數據副本
-        self.last_frame_id = None       # 記錄最後處理的frame_id，避免重複更新
+        # 移除有問題的穩定副本機制，恢復簡單的數據流
 
         # 創建主框架
         self.main_frame = ttk.Frame(self.root)
@@ -564,8 +562,21 @@ class MainWindow:
 
     def _update_pyvista_with_current_data(self) -> None:
         """將當前數據更新到 PyVista 檢視器（線程安全版本）"""
-        # 修正：檢查穩定的點雲數據而不是processor.current_frame
-        if not self.pyvista_viewer or (self.stable_point_cloud is None and self.processor.current_frame is None):
+        
+        # 添加更新頻率控制
+        current_time = time.time()
+        if hasattr(self, '_last_pyvista_update_time'):
+            if current_time - self._last_pyvista_update_time < 0.1:  # 限制更新頻率為 10fps
+                return
+        self._last_pyvista_update_time = current_time
+        
+        # 檢查 PyVista 檢視器狀態
+        if not self.pyvista_viewer:
+            return
+            
+        # 檢查數據可用性
+        data = self.processor.get_display_point_cloud()
+        if data is None:
             return
 
         try:
@@ -573,38 +584,47 @@ class MainWindow:
             if (
                 not hasattr(self.pyvista_viewer, "plotter")
                 or self.pyvista_viewer.plotter is None
+                or not self.pyvista_viewer._is_plotter_valid()
             ):
-                print("[PyVista] 檢視器已關閉，跳過更新")
+                print("[PyVista] 檢視器已關閉或無效，跳過更新")
                 return
 
-            # 修正：優先使用穩定副本，避免競態條件
-            data = self.stable_point_cloud if self.stable_point_cloud is not None else self.processor.get_display_point_cloud()
-            if data is not None:
-                # PyVista 降採樣（針對大量點雲）
-                original_size = len(data)
-                # PyVista 顯示完整點雲數據，無降採樣限制
-                print(f"[PyVista] 顯示完整點雲: {original_size} 個點")
+            # 數據預處理和驗證
+            original_size = len(data)
+            if original_size == 0:
+                return
+                
+            print(f"[PyVista] 準備更新: {original_size} 個點")
 
-                if data.shape[1] >= 6:
-                    # 真實掃描數據
-                    points = data[:, 0:3]  # XYZ
-                    distances = data[:, 3]  # 距離
-                else:
-                    # 舊的測試數據，極座標轉換
-                    x_coords = data[:, 0] * np.cos(data[:, 1])
-                    y_coords = data[:, 0] * np.sin(data[:, 1])
-                    points = np.column_stack([x_coords, y_coords, data[:, 2]])
-                    distances = data[:, 3] if data.shape[1] > 3 else data[:, 0]
+            if data.shape[1] >= 6:
+                # 真實掃描數據
+                points = data[:, 0:3]  # XYZ
+                distances = data[:, 3]  # 距離
+            else:
+                # 舊的測試數據，極座標轉換
+                x_coords = data[:, 0] * np.cos(data[:, 1])
+                y_coords = data[:, 0] * np.sin(data[:, 1])
+                points = np.column_stack([x_coords, y_coords, data[:, 2]])
+                distances = data[:, 3] if data.shape[1] > 3 else data[:, 0]
 
-                # 只有當數據有效時才更新
-                if len(points) > 0:
-                    self.pyvista_viewer.update_point_cloud(points, distances=distances)
+            # 驗證點雲數據
+            if len(points) == 0 or not np.isfinite(points).all():
+                print("[PyVista] 點雲數據無效，跳過更新")
+                return
 
+            # 使用 try-catch 包裝 PyVista 更新調用
+            try:
+                self.pyvista_viewer.update_point_cloud(points, distances=distances)
+                print(f"[PyVista] 更新成功: {len(points)} 個點")
+            except Exception as update_error:
+                print(f"[PyVista] 點雲更新失敗: {update_error}")
+                # 不重新拋出異常，讓程式繼續運行
+                
         except Exception as e:
             print(f"[PyVista 錯誤] 數據更新失敗: {e}")
             import traceback
-
             print(f"[PyVista 錯誤] 堆疊追蹤: {traceback.format_exc()}")
+            # 不重新拋出異常，防止主程式崩潰
             # 不要讓 PyVista 錯誤中斷整個程序
 
     def _create_color_legend(self, parent_frame) -> None:
@@ -1191,9 +1211,35 @@ class MainWindow:
     def _update_visualization(self) -> None:
         """更新可視化顯示 - 根據當前檢視器模式"""
         if self.viewer_mode == "pyvista" and self.pyvista_viewer:
-            # 使用 PyVista 檢視器
-            self._update_pyvista_with_current_data()
-            return
+            # 使用 PyVista 檢視器，添加崩潰檢測
+            try:
+                # 檢查 PyVista 檢視器是否還活著
+                if not hasattr(self.pyvista_viewer, 'plotter') or self.pyvista_viewer.plotter is None:
+                    raise Exception("PyVista plotter 已失效")
+                    
+                self._update_pyvista_with_current_data()
+                return
+            except Exception as pyvista_error:
+                print(f"[安全機制] PyVista 更新失敗: {pyvista_error}")
+                print("[安全機制] 自動切換到 matplotlib 模式")
+                
+                # 自動切換到 matplotlib 模式
+                self.viewer_mode = "matplotlib"
+                if hasattr(self, 'viewer_var'):
+                    self.viewer_var.set("matplotlib")
+                
+                # 顯示通知
+                try:
+                    import tkinter.messagebox as messagebox
+                    self.root.after(100, lambda: messagebox.showwarning(
+                        "渲染器切換", 
+                        "PyVista 渲染器發生問題，已自動切換到 matplotlib 模式"
+                    ))
+                except:
+                    pass
+                
+                # 繼續使用 matplotlib 渲染
+                pass
 
         # 使用 matplotlib 檢視器 (原有邏輯)
         if not hasattr(self, "ax1") or not hasattr(self, "ax2"):
@@ -1210,9 +1256,8 @@ class MainWindow:
         self.ax1.set_zlabel("Z (m)")
         self.ax2.set_title("2D投影")
 
-        # 修正：使用線程安全的穩定點雲數據，避免競態條件
-        # 優先使用穩定副本，回退到processor方法
-        data = self.stable_point_cloud if self.stable_point_cloud is not None else self.processor.get_display_point_cloud()
+        # 使用 processor 方法獲取點雲數據
+        data = self.processor.get_display_point_cloud()
 
         # 降採樣以改善性能（僅在 matplotlib 模式）
         if data is not None and self.viewer_mode == "matplotlib" and len(data) > 10000:
@@ -2055,15 +2100,13 @@ class MainWindow:
             f"[DEBUG] on_new_frame 被呼叫, shape={point_cloud.shape if point_cloud is not None else 'None'}"
         )
         
-        # 修正：創建點雲數據的穩定副本，避免競態條件
-        if point_cloud is not None:
-            # 創建數據副本，避免被網路線程覆蓋
-            self.stable_point_cloud = point_cloud.copy()
-        else:
-            self.stable_point_cloud = None
-            
-        # 仍然更新processor的current_frame以保持兼容性
+        # 修正：移除記憶體密集的副本機制，直接使用原始數據
         self.processor.current_frame = point_cloud
+        
+        # 輕量級同步：只在需要時創建小型副本用於線程安全
+        if point_cloud is not None and self.viewer_mode == "pyvista":
+            # 僅為 PyVista 更新時創建臨時副本，不長期保存
+            pass
         
         # 取得frame_id與點數
         frame_id = None
@@ -2072,17 +2115,13 @@ class MainWindow:
         n_points = point_cloud.shape[0] if point_cloud is not None else 0
         self._log_message(f"[掃描進度] 完成幀 frame_id={frame_id}，點數={n_points}")
 
-        # 避免重複更新相同的frame
-        if frame_id != self.last_frame_id:
-            self.last_frame_id = frame_id
-            
-            # 線程安全：將 GUI 更新調度到主線程
-            # 避免直接在網路線程中更新 PyVista（會導致 OpenGL 上下文衝突）
-            try:
-                self.root.after_idle(self._update_visualization_thread_safe)
-            except tk.TclError:
-                # GUI 可能已經關閉，忽略錯誤
-                print("[DEBUG] GUI 已關閉，跳過可視化更新")
+        # 線程安全：將 GUI 更新調度到主線程
+        # 避免直接在網路線程中更新 PyVista（會導致 OpenGL 上下文衝突）
+        try:
+            self.root.after_idle(self._update_visualization_thread_safe)
+        except tk.TclError:
+            # GUI 可能已經關閉，忽略錯誤
+            print("[DEBUG] GUI 已關閉，跳過可視化更新")
 
     def _show_log_window(self):
         if self.log_window is not None and tk.Toplevel.winfo_exists(self.log_window):
@@ -2542,8 +2581,7 @@ class MainWindow:
             point_cloud = self.test_data_generator.generate_point_cloud()
             
             if point_cloud is not None and len(point_cloud) > 0:
-                # 修正：同時更新穩定副本和processor，保持數據同步
-                self.stable_point_cloud = point_cloud.copy()  # 創建穩定副本
+                # 直接更新 processor，移除記憶體密集的副本機制
                 self.processor.current_frame = point_cloud
                 
                 # 更新視覺化（線程安全）

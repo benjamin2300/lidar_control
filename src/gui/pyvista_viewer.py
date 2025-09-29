@@ -92,7 +92,7 @@ class PyVistaViewer:
         self.color_mapper = DistanceColorMapper()
 
         # 顯示設定
-        self.point_size = 2.0
+        self.point_size = 2.0  # 點雲大小設定 (已放大)
         self.max_display_points = 200000  # 最大顯示點數
         self.color_scheme = "viridis"  # 預設使用 viridis
         self.background_color = "white"
@@ -750,7 +750,7 @@ class PyVistaViewer:
         distances: Optional[np.ndarray] = None,
     ):
         """
-        更新點雲顯示 - 使用持久化 PolyData 策略避免相機重置
+        更新點雲顯示 - 簡化版本提高穩定性
 
         Args:
             points: 點雲座標陣列 shape=(N, 3) [x, y, z]
@@ -760,171 +760,186 @@ class PyVistaViewer:
         if points is None or len(points) == 0:
             return
 
-        # 檢查 plotter 狀態並重新創建如果需要
+        # 檢查 plotter 狀態
         if not self._is_plotter_valid():
-            print("[PyVista] plotter 無效，重新創建...")
-            if hasattr(self, "_standalone_mode") and self._standalone_mode:
-                self._recreate_plotter()
-            else:
-                print("[PyVista] plotter 無效且不在獨立模式，跳過更新")
-                return
+            print("[PyVista] plotter 無效，跳過更新")
+            return
 
-        with self._update_lock:
-            if self._is_updating:
-                return
-            self._is_updating = True
+        # 簡單的更新鎖定機制
+        if hasattr(self, '_is_updating') and self._is_updating:
+            print("[PyVista] 正在更新中，跳過此次更新")
+            return
+            
+        self._is_updating = True
 
         try:
             # 降採樣處理大型點雲
             processed_points = self._downsample_points(points)
+            
+            # 限制最大點數以防止崩潰
+            MAX_POINTS = 50000
+            if len(processed_points) > MAX_POINTS:
+                step = len(processed_points) // MAX_POINTS
+                processed_points = processed_points[::step]
+                if distances is not None:
+                    distances = distances[::step]
+                if colors is not None:
+                    colors = colors[::step]
+                print(f"[PyVista] 限制點數: {len(points)} -> {len(processed_points)}")
 
-            # 準備顏色數據
-            if distances is not None and len(distances) == len(processed_points):
-                raw_distances = distances[: len(processed_points)]
-                scalars = raw_distances
-                use_gradient_mode = self.color_mapper and self.color_mapper.gradient_mode
-            elif colors is not None and len(colors) == len(processed_points):
-                scalars = colors[: len(processed_points)]
-                use_gradient_mode = False
+            # 準備標量數據
+            if distances is not None and len(distances) >= len(processed_points):
+                scalars = distances[:len(processed_points)]
+                scalar_name = "距離"
+            elif colors is not None and len(colors) >= len(processed_points):
+                scalars = colors[:len(processed_points)]
+                scalar_name = "顏色"
             else:
-                scalars = processed_points[:, 2]
-                use_gradient_mode = False
+                scalars = processed_points[:, 2]  # 使用 Z 值
+                scalar_name = "高度"
 
-            # 關鍵：使用持久化 PolyData 策略
-            if self.persistent_polydata is None:
-                print("[PyVista] 第一次創建持久化 PolyData")
+            # 準備新的數據
+            scalar_range = [np.min(scalars), np.max(scalars)]
 
-                # 創建持久化的 PolyData 對象
-                self.persistent_polydata = pv.PolyData(processed_points)
-                self.persistent_polydata["scalars"] = scalars
-                self.persistent_polydata.set_active_scalars("scalars")
+            # 如果是第一次添加數據，創建初始 mesh
+            if not hasattr(self, 'current_mesh') or self.current_mesh is None:
+                # 創建新的 PolyData
+                new_polydata = pv.PolyData(processed_points)
+                new_polydata["scalars"] = scalars
+                new_polydata.set_active_scalars("scalars")
 
-                # 配置渲染參數
-                scalar_min = np.min(scalars)
-                scalar_max = np.max(scalars)
-
-                # 計算 scalar bar 參數
-                if use_gradient_mode and self.color_mapper:
-                    max_distance = scalar_max * 1.1
-                    smart_ticks = self.color_mapper.generate_smart_ticks(max_distance)
-                    n_labels = len(smart_ticks)
-                    fmt = "%.0f" if max_distance > 100 else "%.1f"
-                    scalar_range = [0, max_distance]
-                    selected_cmap = self.color_mapper.get_colormap()
-                    cmap_name = selected_cmap.name if hasattr(selected_cmap, 'name') else self.color_mapper.gradient_colormap
+                # 配置 scalar bar（只在第一次顯示）
+                show_scalar_bar = not hasattr(self, '_scalar_bar_shown')
+                if show_scalar_bar:
+                    scalar_bar_args = {
+                        "title": f"{scalar_name} (m)",
+                        "n_labels": 5,
+                        "fmt": "%.1f",
+                        "position_x": 0.82,
+                        "position_y": 0.15,
+                        "width": 0.15,
+                        "height": 0.5,
+                        "label_font_size": 9,
+                        "title_font_size": 11,
+                        "color": "black",
+                        "font_family": "arial",
+                        "vertical": True
+                    }
+                    self._scalar_bar_shown = True
                 else:
-                    scalar_range_val = scalar_max - scalar_min
-                    if scalar_range_val > 1000:
-                        n_labels = 4
-                        fmt = "%.0f"
-                    elif scalar_range_val > 100:
-                        n_labels = 5
-                        fmt = "%.0f"
-                    elif scalar_range_val > 10:
-                        n_labels = 6
-                        fmt = "%.1f"
-                    else:
-                        n_labels = 6
-                        fmt = "%.2f"
+                    scalar_bar_args = None
 
-                    if (self.color_mode == "sync_with_matplotlib" and self.color_mapper
-                        and not use_gradient_mode and hasattr(self, "pv_colormap")):
-                        cmap_name = self.pv_colormap
-                        scalar_range = [scalar_min, scalar_max]
-                    else:
-                        cmap_name = self.color_scheme
-                        scalar_range = [scalar_min, scalar_max]
-
-                # 配置 scalar bar
-                show_scalar_bar = not hasattr(self, "_scalar_bar_added") or not self._scalar_bar_added
-                scalar_bar_args = {
-                    "title": "距離 (m)",
-                    "n_labels": n_labels,
-                    "fmt": fmt,
-                    "position_x": 0.82,
-                    "position_y": 0.15,
-                    "width": 0.15,
-                    "height": 0.5,
-                    "label_font_size": 9,
-                    "title_font_size": 11,
-                    "color": "black",
-                    "font_family": "arial",
-                    "vertical": True
-                } if show_scalar_bar else None
-
-                # 第一次添加到場景 - 關鍵：使用 add_mesh 而非 add_points
+                # 添加新的網格（第一次）
                 self.current_mesh = self.plotter.add_mesh(
-                    self.persistent_polydata,
+                    new_polydata,
                     scalars="scalars",
-                    cmap=cmap_name,
+                    cmap=self.color_scheme,
                     point_size=self.point_size,
                     render_points_as_spheres=False,
                     opacity=1.0,
                     show_scalar_bar=show_scalar_bar,
                     scalar_bar_args=scalar_bar_args,
                     clim=scalar_range,
-                    reset_camera=False,  # 防止自動重置相機
-                    style='points'  # 確保以點的形式渲染
+                    reset_camera=False,
+                    style='points'
                 )
 
-                if show_scalar_bar:
-                    self._scalar_bar_added = True
+                # 更新持久化數據
+                self.persistent_polydata = new_polydata
+                print("[PyVista] 初始 mesh 已創建")
 
-                # 添加坐標軸（僅第一次）
-                if not hasattr(self, "_axes_added") or not self._axes_added:
-                    self._add_coordinate_axes(processed_points)
-
-                # 只在第一次設置相機視角
-                if not hasattr(self, "_camera_initialized") or not self._camera_initialized:
-                    if hasattr(self.plotter, "reset_camera"):
-                        self.plotter.reset_camera()
-                        if len(processed_points) > 0:
-                            x_min, x_max = np.min(processed_points[:, 0]), np.max(processed_points[:, 0])
-                            y_min, y_max = np.min(processed_points[:, 1]), np.max(processed_points[:, 1])
-                            z_min, z_max = np.min(processed_points[:, 2]), np.max(processed_points[:, 2])
-                            print(f"[PyVista] 初始數據範圍: X=[{x_min:.2f}, {x_max:.2f}], Y=[{y_min:.2f}, {y_max:.2f}], Z=[{z_min:.2f}, {z_max:.2f}]")
+                # 只在第一次創建 mesh 時設置相機
+                if not hasattr(self, '_camera_initialized') or not self._camera_initialized:
+                    if hasattr(self.plotter, "reset_camera") and len(processed_points) > 0:
+                        try:
+                            self.plotter.reset_camera()
                             self.plotter.camera_position = "isometric"
                             self.plotter.camera.zoom(0.8)
                             self._camera_initialized = True
-                            print("[PyVista] 相機視角已初始化（首次）")
-
-                print(f"[PyVista] 首次渲染完成: {len(processed_points)} 個點")
+                            print("[PyVista] 相機視角已初始化")
+                        except Exception as cam_error:
+                            print(f"[PyVista] 相機設置警告: {cam_error}")
 
             else:
-                print("[PyVista] 更新持久化 PolyData 的數據")
-
-                # 關鍵：直接更新現有 PolyData 的數據，不移除和重新添加
-                # 即使點的數量改變，PyVista 也能處理
-                self.persistent_polydata.points = processed_points
-                self.persistent_polydata["scalars"] = scalars
-                self.persistent_polydata.set_active_scalars("scalars")
-
-                # 標記數據已修改，通知 VTK 更新
-                self.persistent_polydata.Modified()
-
-                print(f"[PyVista] 數據更新完成: {len(processed_points)} 個點")
-
-            # 保存點雲數據
-            self.current_point_cloud = processed_points
-            if distances is not None and len(distances) == len(processed_points):
-                self._current_distances = distances[: len(processed_points)]
-            elif colors is not None and len(colors) == len(processed_points):
-                self._current_distances = colors[: len(processed_points)]
-            else:
-                self._current_distances = processed_points[:, 2]
-
-            # 觸發渲染更新
-            if self.plotter and self._is_plotter_valid():
+                # 更新現有數據（不移除 mesh，保持相機位置）
                 try:
+                    # 方法1：更新持久化 PolyData 的數據
+                    if self.persistent_polydata is not None:
+                        self.persistent_polydata.points = processed_points
+                        self.persistent_polydata["scalars"] = scalars
+                        self.persistent_polydata.set_active_scalars("scalars")
+
+                        # 更新顏色範圍
+                        self.current_mesh.mapper.scalar_range = scalar_range
+                        print(f"[PyVista] 數據已更新: {len(processed_points)} 個點 (保持相機位置)")
+                    else:
+                        # 備用方案：重建 PolyData 但保持 mesh
+                        new_polydata = pv.PolyData(processed_points)
+                        new_polydata["scalars"] = scalars
+                        new_polydata.set_active_scalars("scalars")
+
+                        # 更新 mesh 的數據源
+                        self.current_mesh.copy(new_polydata)
+                        self.current_mesh.mapper.scalar_range = scalar_range
+                        self.persistent_polydata = new_polydata
+                        print(f"[PyVista] mesh 數據已更新: {len(processed_points)} 個點")
+
+                except Exception as update_error:
+                    print(f"[PyVista] 數據更新失敗，回退到重建模式: {update_error}")
+                    # 如果更新失敗，回退到舊的移除/添加模式
+                    try:
+                        self.plotter.remove_actor(self.current_mesh)
+                    except:
+                        pass
+
+                    new_polydata = pv.PolyData(processed_points)
+                    new_polydata["scalars"] = scalars
+                    new_polydata.set_active_scalars("scalars")
+
+                    self.current_mesh = self.plotter.add_mesh(
+                        new_polydata,
+                        scalars="scalars",
+                        cmap=self.color_scheme,
+                        point_size=self.point_size,
+                        render_points_as_spheres=False,
+                        opacity=1.0,
+                        show_scalar_bar=False,  # 不重複顯示 scalar bar
+                        clim=scalar_range,
+                        reset_camera=False,
+                        style='points'
+                    )
+                    self.persistent_polydata = new_polydata
+
+            # 更新當前點雲記錄
+            self.current_point_cloud = processed_points
+
+            # 添加座標軸（只添加一次）
+            if not hasattr(self, '_axes_added') or not self._axes_added:
+                try:
+                    self._add_coordinate_axes(processed_points)
+                except Exception as axes_error:
+                    print(f"[PyVista] 座標軸添加警告: {axes_error}")
+
+            # 安全地觸發渲染
+            try:
+                if hasattr(self.plotter, 'render'):
                     self.plotter.render()
-                    print(f"[PyVista] 渲染更新完成: {len(processed_points)} 個點")
-                except Exception as render_error:
-                    print(f"[PyVista] 渲染更新失敗: {render_error}")
+                print(f"[PyVista] 更新完成: {len(processed_points)} 個點")
+            except Exception as render_error:
+                print(f"[PyVista] 渲染警告: {render_error}")
 
         except Exception as e:
             print(f"[PyVista] 更新點雲錯誤: {e}")
             import traceback
             print(f"[PyVista] 錯誤堆疊: {traceback.format_exc()}")
+            
+            # 嘗試重新創建 plotter（最後手段）
+            try:
+                if hasattr(self, "_standalone_mode") and self._standalone_mode:
+                    print("[PyVista] 嘗試重新創建 plotter...")
+                    self._recreate_plotter()
+            except Exception as recreate_error:
+                print(f"[PyVista] 重新創建失敗: {recreate_error}")
 
         finally:
             self._is_updating = False
